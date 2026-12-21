@@ -1,0 +1,5 @@
+# Downloaded and generated data stays out of git (size and copyright)
+data/
+__pycache__/
+*.pyc
+.venv/
