@@ -48,6 +48,39 @@ def hf_get(s, url, token=None, stream=False):
     return r
 
 
+def hf_tree(s, repo, path, token):
+    """List every file under path, following the API's pagination (1,000 entries a page)."""
+    url = f"https://huggingface.co/api/datasets/{repo}/tree/main/{path}".rstrip("/") + "?recursive=true"
+    files = []
+    while url:
+        r = hf_get(s, url, token)
+        if r.status_code == 404:
+            return files
+        if r.status_code != 200:
+            raise RuntimeError(f"tree error {r.status_code}")
+        files += [e for e in r.json() if e["type"] == "file"]
+        url = r.links.get("next", {}).get("url")
+    return files
+
+
+def hf_list_files(s, repo, patterns, token):
+    """List the repo's files, or only those matching patterns.
+
+    Big multilingual repos have many thousands of files, so each pattern is listed
+    from its fixed folder prefix (the part before the first wildcard) only.
+    """
+    if not patterns:
+        return hf_tree(s, repo, "", token)
+    seen = {}
+    for p in patterns:
+        fixed = p.split("*")[0]
+        prefix = fixed.rsplit("/", 1)[0] if "/" in fixed else ""
+        for e in hf_tree(s, repo, prefix, token):
+            if fnmatch.fnmatch(e["path"], p):
+                seen[e["path"]] = e
+    return list(seen.values())
+
+
 def hf_download(s, entry, token):
     info = hf_get(s, f"https://huggingface.co/api/datasets/{entry['id']}", token)
     if info.status_code != 200:
@@ -57,12 +90,12 @@ def hf_download(s, entry, token):
     lic = card.get("license")
     result = {"license": ", ".join(lic) if isinstance(lic, list) else (lic or ""),
               "gated": meta.get("gated") or False}
-    tree = hf_get(s, f"https://huggingface.co/api/datasets/{entry['id']}/tree/main?recursive=true", token)
-    if tree.status_code != 200:
-        result["status"] = f"tree error {tree.status_code}"
-        return result
-    files = [e for e in tree.json() if e["type"] == "file"]
     pats = entry.get("patterns")
+    try:
+        files = hf_list_files(s, entry["id"], pats, token)
+    except RuntimeError as ex:
+        result["status"] = str(ex)
+        return result
     if pats:
         files = [e for e in files if any(fnmatch.fnmatch(e["path"], p) for p in pats)]
     else:
@@ -169,9 +202,16 @@ def download(entries):
             res = {"status": f"error {type(ex).__name__}: {ex}"[:120]}
         results[e["id"]] = res
         print(f"{res.get('status', ''):28} {e['source']:6} {e['id']}")
-    rows = [{**e, **results[e["id"]]} for e in entries]
-    write_manifest(CATALOG_OUT, rows, FIELDS)
-    profile(entries)
+    # Merge into the existing catalogue so a partial run (--only) keeps earlier rows
+    prev = {}
+    if os.path.exists(CATALOG_OUT):
+        import csv
+        with open(CATALOG_OUT, encoding="utf-8") as f:
+            prev = {r["id"]: r for r in csv.DictReader(f)}
+    for e in entries:
+        prev[e["id"]] = {**prev.get(e["id"], {}), **e, **results[e["id"]]}
+    write_manifest(CATALOG_OUT, list(prev.values()), FIELDS)
+    profile(load_catalog())
 
 
 if __name__ == "__main__":

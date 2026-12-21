@@ -43,7 +43,7 @@ export HF_TOKEN=hf_your_token_here
 python scrapers/external_datasets.py download
 ```
 
-`data/external/catalog.csv` lists every dataset with its licence, size, status and share of Kannada, Devanagari and Latin script.
+`data/external/catalog.csv` (summary in [docs/existing_datasets.md](docs/existing_datasets.md)) lists every dataset with its licence, size, status and share of Kannada, Devanagari and Latin script.
 
 ## Known text problems
 
