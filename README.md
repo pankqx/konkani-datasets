@@ -12,9 +12,9 @@ Almost all existing Konkani language data is Goan Konkani in Devanagari or Roman
 
 | Step | Dates | Status |
 | --- | --- | --- |
-| 1. Collect | Dec 21–24 | Done: 1,731 Kannada-script books (of 4,891 checked) from archive.org, 393 Amar Konkani PDFs (161 Veez issues), 37 Hugging Face and Kaggle datasets |
-| 2. Check a sample | Dec 25 | In progress: how much is real Konkani (not Kannada language) and how readable the OCR is |
-| 3. Clean | Dec 26–29 | Planned: Veez font conversion and OCR, Konkani-vs-Kannada filter, sentence splitting, dedupe |
+| 1. Collect | Dec 21–24 | Done: about 1,300 distinct Kannada-script books from archive.org (a rerun of the list picks up about 1,200 items the first pass missed), 393 Amar Konkani PDFs (161 Veez issues), 37 Hugging Face and Kaggle datasets |
+| 2. Check a sample | Dec 24 | Done: 49 of 50 sampled books are Konkani with clean OCR; Veez text layers are unreadable, so Veez is OCRed |
+| 3. Clean | Dec 24–29 | Scripts ready: Veez OCR, Konkani-vs-Kannada filter, sentence splitting, dedupe; about 2,000 clean sentences per book on a 25-book test |
 | 4. Pair with English, early v0 | Dec 30–Jan 1 | Planned: transliteration bridge, machine English, quality filtering |
 | 5. Train | Jan 2–5 | Planned: fine-tune IndicTrans2 (distilled 200M, both directions) on Kaggle; human check of 100 pairs |
 | 6. Evaluate and hand off | Jan 6–8 | Planned: scores, dataset card, report, handoff guide |
@@ -58,7 +58,7 @@ Each new terminal: `cd konkani-datasets && source .venv/bin/activate`.
 ```bash
 python scrapers/amarkonkani.py list
 python scrapers/amarkonkani.py download --only-veez   # about 1.6 GB; drop --only-veez for all 393 PDFs
-python scrapers/archive_org.py list                   # run once: it resets fetch progress
+python scrapers/archive_org.py list                   # safe to rerun: keeps what fetch already checked
 python scrapers/archive_org.py fetch                  # several hours; keeps Kannada-script texts only
 python scrapers/external_datasets.py download         # Hugging Face + Kaggle
 ```
@@ -82,9 +82,22 @@ python analysis/sample_check.py --books 50 --veez 10
 
 Samples books and Veez issues and writes `data/reports/sample_check.csv` (Konkani or Kannada verdict, OCR quality) and `data/reports/sample_lines.txt` (random lines to eyeball). Konkani and the Kannada language share one script, so `analysis/konkani_check.py` separates them by word endings (Konkani words often end in ್) and frequent function words.
 
+## Cleaning
+
+```bash
+sudo apt install -y tesseract-ocr tesseract-ocr-kan   # once, for Veez OCR
+python pipeline/ocr_veez.py                           # OCR every Veez issue; hours, resumable
+python pipeline/clean.py archive_org                  # books -> data/corpus/mono/archive_org.jsonl
+python pipeline/clean.py veez                         # Veez -> data/corpus/mono/veez.jsonl
+```
+
+`clean.py` drops documents that are Kannada language rather than Konkani, splits the rest into sentences, keeps sentences of 4 to 60 words that are clean Kannada script, and removes duplicates across sources. Each line is `{"id", "text", "source", "doc", "style", "complete"}`: `style` is `mangalorean` or `saraswat` (GSB), and `complete` marks sentences that end with sentence punctuation, which are the ones sent to translation. A summary of what was dropped and why is written next to it as `<source>_stats.json`.
+
+`pipeline/translit.py` converts Kannada-script Konkani to Devanagari and back without loss, so that translation models trained on Goan Konkani (Devanagari) can be used.
+
 ## Known text problems
 
-- Veez PDFs mix three kinds of page: old Nudi font encoding (needs conversion to Unicode), clean Unicode, and a garbled text layer (needs OCR).
+- Veez PDF text layers are scrambled (some pages use the old Nudi font encoding, others a garbled layer), so `ocr_veez.py` reads every page with Tesseract's Kannada model instead.
 - Archive.org OCR is usable but noisy; some books have no OCR text.
 - Raknno's website (raknno.com) returned errors in December 2026, so it is not scraped yet.
 
@@ -93,6 +106,7 @@ Samples books and Veez issues and writes `data/reports/sample_check.csv` (Konkan
 ```
 scrapers/   download scripts and the external dataset catalogue
 analysis/   data checks (Konkani vs Kannada, OCR quality)
+pipeline/   OCR, cleaning, sentence splitting, Kannada <-> Devanagari conversion
 docs/       summaries, such as existing_datasets.md
 data/       downloaded and generated data (not in git)
 ```

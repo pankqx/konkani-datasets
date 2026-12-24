@@ -3,9 +3,10 @@
 Konkani written in Kannada script (Mangalorean) and the Kannada language share one
 script, so script detection alone cannot separate them. Two signals do:
 
-* Konkani words often end in a virama (್): ಹಾಂವ್, ಏಕ್, ಮ್ಹಣ್. Kannada words almost
-  always end in a vowel.
-* Each language has frequent function words that the other lacks.
+* Each language has frequent function words that the other lacks (ಆನಿ, ಹಾಂವ್, ಆಸಾ vs
+  ಮತ್ತು, ಅವರು, ಇದೆ). This is the main test.
+* Mangalorean Konkani words often end in a virama (್): ಹಾಂವ್, ಏಕ್. Saraswat (GSB)
+  Konkani, like Kannada, ends words in vowels, so word endings only label the style.
 
 OCR readability is estimated from junk characters and broken letter sequences
 (a vowel sign or virama with no consonant before it).
@@ -18,6 +19,8 @@ KONKANI_WORDS = set("""
 ತಾಚ್ಯಾ ತಾಣೆಂ ತಿಣೆಂ ಹ್ಯಾ ತ್ಯಾ ಏಕ್ ದೋನ್ ಜಾಲೊ ಜಾಲಿ ಜಾಲೆಂ ಜಾಲ್ಲೆಂ ಜಾತಾ ಕರುನ್ ಕೆಲೆಂ ಸಾಂಗ್ಲೆಂ
 ಥಂಯ್ ಖಾತಿರ್ ವರ್ವಿಂ ಭಿತರ್ ಸಂಗಿಂ ಹೆಂ ಹಿ ಹೊ ಆಜ್ ದೆವ್ ಅಶೆಂ ತಶೆಂ ಕೊಣೆಂ ಜಾವ್ನ್ ಆಸ್ಚೆಂ ಆಮ್ಚೆಂ
 ಆಮ್ಚ್ಯಾ ತುಮ್ಚೆಂ ತುಮ್ಚ್ಯಾ ಕರ್ತಾ ಕರ್ತಾತ್ ಕರ್ಚೆಂ ಮಾತ್ ಸಯ್ತ್ ಉಪ್ರಾಂತ್ ಆದಿಂ ಆತಾಂ
+ಜಾಲ್ಲೊ ಜಾಲ್ಲೆ ಜಾಲ್ಲಿ ತಾಣೆ ಕೆಲ್ಲ ಕೆಲ್ಲೆ ದಿತ್ತಾ ಮೊಣು ಕಳ್ತಾ ಕೋರ್ನು ಜಾವ್ನು ಆಸ್ಸ ಆಸ್ಸಾ ಹಾಂವು
+ತುಕ್ಕಾ ಮಕ್ಕಾ ತಾಕ್ಕಾ ಆಮ್ಗೆಲೆ ತುಗೆಲೆ ಮ್ಹಾಕಾ ತುಕಾ ತಾಕಾ ತಿಕಾ ಆಮ್ಕಾಂ ತುಮ್ಕಾಂ ತಾಂಕಾಂ
 """.split())
 
 KANNADA_WORDS = set("""
@@ -51,9 +54,9 @@ def check(text):
         verdict = "empty"
     elif broken_early > 0.25:
         verdict = "unreadable"
-    elif virama_final >= 0.12 and kon >= kan:
+    elif kon >= 2 * kan and kon >= 0.005 * len(ws):
         verdict = "konkani"
-    elif virama_final < 0.06 and kan > kon:
+    elif kan >= 2 * kon and kan >= 0.005 * len(ws):
         verdict = "kannada"
     else:
         verdict = "unclear"
@@ -61,6 +64,9 @@ def check(text):
     junk = sum(1 for c in nonspace
                if not ("\u0C80" <= c <= "\u0CFF" or ALLOWED_OTHER.match(c) or c.isascii())) / (len(nonspace) or 1)
     broken = sum(1 for w in ws if BROKEN.search(w)) / n
-    return {"words": len(ws), "virama_final": round(virama_final, 3), "konkani_hits": kon,
+    # Mangalorean (mostly Catholic) writing ends many words in a virama (ಏಕ್); Saraswat (GSB)
+    # writing ends them in a vowel (ವೊಚ್ಚುನು). Both are Konkani.
+    style = "mangalorean" if virama_final >= 0.12 else "saraswat"
+    return {"words": len(ws), "virama_final": round(virama_final, 3), "style": style, "konkani_hits": kon,
             "kannada_hits": kan, "verdict": verdict, "junk_ratio": round(junk, 3),
             "broken_word_ratio": round(broken, 3)}
