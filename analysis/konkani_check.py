@@ -1,0 +1,66 @@
+"""Quick, rule-based checks on Kannada-script text: is it Konkani or Kannada, and is it readable?
+
+Konkani written in Kannada script (Mangalorean) and the Kannada language share one
+script, so script detection alone cannot separate them. Two signals do:
+
+* Konkani words often end in a virama (್): ಹಾಂವ್, ಏಕ್, ಮ್ಹಣ್. Kannada words almost
+  always end in a vowel.
+* Each language has frequent function words that the other lacks.
+
+OCR readability is estimated from junk characters and broken letter sequences
+(a vowel sign or virama with no consonant before it).
+"""
+import re
+
+KONKANI_WORDS = set("""
+ಆನಿ ಹಾಂವ್ ಹಾಂವೆಂ ತುಂ ತೊ ತಿ ತೆಂ ಆಮಿ ತುಮಿ ಕಿತೆಂ ಕಶೆಂ ಕಿತ್ಯಾ ಆಸಾ ಆಸಾತ್ ಆಸ್ಲೊ ಆಸ್ಲಿ ಆಸ್ಲೆಂ
+ನಾ ನಾಂತ್ ಜಾಲ್ಯಾರ್ ಪೂಣ್ ಮ್ಹಣ್ ಮ್ಹಣ್ತಾ ಮ್ಹಣಾಲೊ ಮ್ಹಜೆಂ ಮ್ಹಜ್ಯಾ ಮ್ಹಜೊ ಮ್ಹಜಿ ತುಜೆಂ ತುಜ್ಯಾ ತಾಚೆಂ
+ತಾಚ್ಯಾ ತಾಣೆಂ ತಿಣೆಂ ಹ್ಯಾ ತ್ಯಾ ಏಕ್ ದೋನ್ ಜಾಲೊ ಜಾಲಿ ಜಾಲೆಂ ಜಾಲ್ಲೆಂ ಜಾತಾ ಕರುನ್ ಕೆಲೆಂ ಸಾಂಗ್ಲೆಂ
+ಥಂಯ್ ಖಾತಿರ್ ವರ್ವಿಂ ಭಿತರ್ ಸಂಗಿಂ ಹೆಂ ಹಿ ಹೊ ಆಜ್ ದೆವ್ ಅಶೆಂ ತಶೆಂ ಕೊಣೆಂ ಜಾವ್ನ್ ಆಸ್ಚೆಂ ಆಮ್ಚೆಂ
+ಆಮ್ಚ್ಯಾ ತುಮ್ಚೆಂ ತುಮ್ಚ್ಯಾ ಕರ್ತಾ ಕರ್ತಾತ್ ಕರ್ಚೆಂ ಮಾತ್ ಸಯ್ತ್ ಉಪ್ರಾಂತ್ ಆದಿಂ ಆತಾಂ
+""".split())
+
+KANNADA_WORDS = set("""
+ಮತ್ತು ಹಾಗೂ ಈ ಅವರು ಅವನು ಅವಳು ಇದು ಅದು ಎಂದು ಎಂಬ ನಾನು ನೀನು ನಾವು ಇದೆ ಇಲ್ಲ ಮಾಡಿ ಮಾಡಿದ
+ಆಗಿ ಆದರೆ ಹೇಳಿದ ಬಂದ ಎಲ್ಲ ಒಂದು ಎರಡು ಮೇಲೆ ಜೊತೆ ಬಗ್ಗೆ ಅವರ ಇವರು ಕೂಡ ಅಲ್ಲ ಇರುವ ನಮ್ಮ ನಿಮ್ಮ
+ಅವರಿಗೆ ಅದರ ಇದರ ಎಂಬುದು ಹೀಗೆ ಹಾಗೆ ಏನು ಯಾಕೆ ಹೇಗೆ ಇತ್ತು ಇದ್ದ ಆಯಿತು ಮಾಡುವ ಬೇಕು ಸಹ
+""".split())
+
+KANNADA_LETTERS = re.compile(r"[\u0C80-\u0CFF]+")
+CONSONANT = "\u0C95-\u0CB9\u0CDE\u0CBC"           # consonants and nukta
+SIGN = "\u0CBE-\u0CCD"                               # vowel signs and virama
+# Broken OCR: a vowel sign or virama with no consonant before it, or anusvara/visarga
+# opening a word. (Anusvara after a vowel sign, as in ಬೆಂ, is normal.)
+BROKEN = re.compile(rf"(^|[^{CONSONANT}\u200C\u200D])[{SIGN}]|^[\u0C82\u0C83]")
+ALLOWED_OTHER = re.compile(r"[\s0-9.,;:!?'\"()\-–—“”‘’/%\u0964\u0965\u200C\u200D]")
+
+
+def words(text):
+    return KANNADA_LETTERS.findall(text)
+
+
+def check(text):
+    """Return language and OCR-quality signals for a block of Kannada-script text."""
+    ws = words(text)
+    n = len(ws) or 1
+    virama_final = sum(w.endswith("\u0CCD") for w in ws) / n
+    kon = sum(w in KONKANI_WORDS for w in ws)
+    kan = sum(w in KANNADA_WORDS for w in ws)
+    broken_early = sum(1 for w in ws if BROKEN.search(w)) / n
+    if not ws:
+        verdict = "empty"
+    elif broken_early > 0.25:
+        verdict = "unreadable"
+    elif virama_final >= 0.12 and kon >= kan:
+        verdict = "konkani"
+    elif virama_final < 0.06 and kan > kon:
+        verdict = "kannada"
+    else:
+        verdict = "unclear"
+    nonspace = [c for c in text if not c.isspace()]
+    junk = sum(1 for c in nonspace
+               if not ("\u0C80" <= c <= "\u0CFF" or ALLOWED_OTHER.match(c) or c.isascii())) / (len(nonspace) or 1)
+    broken = sum(1 for w in ws if BROKEN.search(w)) / n
+    return {"words": len(ws), "virama_final": round(virama_final, 3), "konkani_hits": kon,
+            "kannada_hits": kan, "verdict": verdict, "junk_ratio": round(junk, 3),
+            "broken_word_ratio": round(broken, 3)}
