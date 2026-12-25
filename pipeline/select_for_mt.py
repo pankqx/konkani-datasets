@@ -23,6 +23,11 @@ from common import DATA_DIR  # noqa: E402
 MONO = os.path.join(DATA_DIR, "corpus", "mono")
 
 
+def order(row_id):
+    """A fixed pseudo-random number per sentence, for a repeatable shuffle."""
+    return int.from_bytes(hashlib.md5(row_id.encode()).digest()[:8], "big")
+
+
 def eligible(path, min_words, max_words):
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -47,16 +52,18 @@ def main():
                 out.write(json.dumps(r, ensure_ascii=False) + "\n")
                 stats["veez"] += 1
                 stats[r["style"]] += 1
-        books = defaultdict(list)
-        for r in eligible(os.path.join(MONO, "archive_org.jsonl"), a.min_words, a.max_words):
-            books[r["doc"]].append(r)
-        for doc in sorted(books):
-            rows = sorted(books[doc], key=lambda r: hashlib.md5(r["id"].encode()).hexdigest())
-            for r in rows[:a.per_doc]:
+        # two passes, so that memory holds one small number per sentence, not the sentences
+        books_path = os.path.join(MONO, "archive_org.jsonl")
+        keys = defaultdict(list)
+        for r in eligible(books_path, a.min_words, a.max_words):
+            keys[r["doc"]].append(order(r["id"]))
+        cutoff = {doc: sorted(k)[min(a.per_doc, len(k)) - 1] for doc, k in keys.items()}
+        for r in eligible(books_path, a.min_words, a.max_words):
+            if order(r["id"]) <= cutoff[r["doc"]]:
                 out.write(json.dumps(r, ensure_ascii=False) + "\n")
                 stats["books"] += 1
                 stats[r["style"]] += 1
-        stats["book_documents"] = len(books)
+        stats["book_documents"] = len(keys)
     stats["total"] = stats["veez"] + stats["books"]
     print(json.dumps(dict(stats), indent=2))
     print("wrote", a.out)
