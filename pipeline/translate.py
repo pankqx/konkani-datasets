@@ -29,7 +29,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from translit import devanagari_to_kannada, kannada_to_devanagari  # noqa: E402
+from translit import devanagari_to_kannada, for_model, kannada_to_devanagari  # noqa: E402
 
 INDIC_EN = "ai4bharat/indictrans2-indic-en-dist-200M"
 EN_INDIC = "ai4bharat/indictrans2-en-indic-dist-200M"
@@ -47,15 +47,24 @@ def order_key(row_id):
 
 
 class Translator:
+    """An IndicTrans2 model: a Hugging Face name, or a folder written by train.py."""
+
     def __init__(self, name, device, fp16=True):
         import torch
         from IndicTransToolkit import IndicProcessor
         from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
         self.torch, self.device, self.processor = torch, device, IndicProcessor
-        self.tok = AutoTokenizer.from_pretrained(name, trust_remote_code=True)
+        info_path = os.path.join(name, "konkani.json")
+        info = json.load(open(info_path)) if os.path.exists(info_path) else {}
+        self.input_form = info.get("input_form", "plain")
+        self.tok = AutoTokenizer.from_pretrained(info.get("base", name), trust_remote_code=True)
         dtype = torch.float16 if fp16 and device.startswith("cuda") else torch.float32
         self.model = AutoModelForSeq2SeqLM.from_pretrained(name, trust_remote_code=True,
                                                            torch_dtype=dtype).to(device).eval()
+
+    def source(self, kannada):
+        """Kannada-script Konkani in the Devanagari form this model was trained to read."""
+        return for_model(kannada) if self.input_form == "norm" else kannada_to_devanagari(kannada)
 
     def __call__(self, sentences, src, tgt, beams=4):
         # a fresh processor per batch: it queues placeholders in preprocess and pops them in
@@ -96,6 +105,8 @@ def main():
     ap.add_argument("--beams", type=int, default=4, help="beam size for Konkani -> English")
     ap.add_argument("--back-beams", type=int, default=1, help="beam size for the round trip")
     ap.add_argument("--fp32", action="store_true")
+    ap.add_argument("--kok-en", default=INDIC_EN, help="Konkani -> English model (name or train.py folder)")
+    ap.add_argument("--en-kok", default=EN_INDIC, help="English -> Konkani model for the round trip")
     a = ap.parse_args()
     shard, nshards = map(int, a.shard.split("/"))
 
@@ -110,8 +121,8 @@ def main():
 
     from sacrebleu.metrics import CHRF
     chrf = CHRF()
-    to_en = Translator(INDIC_EN, a.device, fp16=not a.fp32)
-    to_kok = Translator(EN_INDIC, a.device, fp16=not a.fp32)
+    to_en = Translator(a.kok_en, a.device, fp16=not a.fp32)
+    to_kok = Translator(a.en_kok, a.device, fp16=not a.fp32)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     start, n = time.time(), 0
     with open(a.out, "a", encoding="utf-8") as out:
@@ -119,12 +130,13 @@ def main():
             chunk = sorted(rows[c:c + a.batch * 32], key=lambda r: len(r["text"]))
             for b in range(0, len(chunk), a.batch):
                 batch = chunk[b:b + a.batch]
-                dev = [kannada_to_devanagari(r["text"]) for r in batch]
+                dev = [to_en.source(r["text"]) for r in batch]
                 en = to_en(dev, "gom_Deva", "eng_Latn", beams=a.beams)
                 back = to_kok(en, "eng_Latn", "gom_Deva", beams=a.back_beams)
-                for r, d, e, k in zip(batch, dev, en, back):
-                    score = chrf.sentence_score(rt_key(k), [rt_key(d)]).score
+                for r, e, k in zip(batch, en, back):
+                    score = chrf.sentence_score(rt_key(k), [rt_key(kannada_to_devanagari(r["text"]))]).score
                     out.write(json.dumps({"id": r["id"], "kok": r["text"], "en": e, "rt_chrf": round(score, 1),
+                                          "model": a.kok_en,
                                           "back": devanagari_to_kannada(k, schwa_deletion=True),
                                           "source": r.get("source"), "doc": r.get("doc"),
                                           "style": r.get("style")}, ensure_ascii=False) + "\n")

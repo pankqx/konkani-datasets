@@ -109,7 +109,20 @@ python pipeline/filter_bt.py data/corpus/pairs/bt_raw.jsonl   # -> data/corpus/p
 - `bpcc_to_kannada.py` converts BPCC's Goan Konkani (Devanagari) to Kannada script, adding the viramas that Mangalorean writing shows inside words (करचो → ಕರ್ಚೊ). The words stay Goan, so these pairs are tagged `layer: translit`, `style: goan`.
 - `select_for_mt.py` picks what to translate first: every Veez sentence plus up to 150 per book (complete sentences of 5 to 40 words), so the first run fits free Kaggle GPU time.
 - `translate.py` (run through the notebook) translates the clean Konkani sentences to English with IndicTrans2, translates the English back, and scores how close the round trip comes (`rt_chrf`, 0 to 100, ignoring Goan vs Mangalorean spelling). The two IndicTrans2 models are gated: accept their terms on Hugging Face first.
-- `filter_bt.py` keeps pairs with a good round-trip score and plain, non-repeating English, tagged `layer: bt`.
+- `filter_bt.py` keeps pairs with a good round-trip score and plain, non-repeating English, tagged `layer: bt`. It also drops pairs where the English contains a Konkani word left untranslated (the ready-made model writes ಉಪ್ರಾಂತ್, "after", as "Uprant" and reads ಪುಣ್, "but", as the city Pune).
+
+First run (Dec 25, ready-made model, 7 hours on Kaggle T4 x2): 308,150 sentences translated; 67,250 pairs kept at round-trip chrF 30 or more. Their English is often wrong, so they serve English → Konkani training (where the Konkani side, real writing, is the target) better than Konkani → English.
+
+## Training
+
+```bash
+# on Kaggle: notebooks/kaggle_train.ipynb (steps inside), with translit.jsonl and mt_v0.jsonl as inputs
+python pipeline/train.py --direction kok-en --pairs data/corpus/pairs/translit.jsonl --out models/kok-en-v1
+```
+
+`train.py` fine-tunes the whole distilled 200M IndicTrans2 model, holds out 0.5% of the pairs, and writes `scores.json` (chrF++ and BLEU against the held-out pairs, for the ready-made and the fine-tuned model, plus how often each leaves non-English words in its English for real Mangalorean sentences). Konkani source text is fed as Devanagari with long and short i/u merged (`translit.for_model`), because Mangalorean spelling marks vowel length unevenly.
+
+Plan: train Konkani → English on the BPCC pairs, translate the 308,150 sentences again with it (the translation notebook picks up the trained model when the training notebook's output is added as an input), filter, then train English → Konkani on BPCC plus the machine pairs.
 
 ## Known text problems
 
@@ -123,7 +136,7 @@ python pipeline/filter_bt.py data/corpus/pairs/bt_raw.jsonl   # -> data/corpus/p
 scrapers/   download scripts and the external dataset catalogue
 analysis/   data checks (Konkani vs Kannada, OCR quality)
 pipeline/   OCR, cleaning, Kannada <-> Devanagari conversion, BPCC conversion, translation, filtering
-notebooks/  Kaggle notebook for machine translation (built from pipeline/)
+notebooks/  Kaggle notebooks for translation and training (built from pipeline/ by build_kaggle_notebook.py)
 docs/       summaries, such as existing_datasets.md
 data/       downloaded and generated data (not in git)
 ```

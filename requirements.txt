@@ -2,3 +2,4 @@ requests>=2.31
 pypdfium2>=4.30
 pyarrow>=15
 pillow>=10
+wordfreq>=3

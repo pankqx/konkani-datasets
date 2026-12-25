@@ -106,6 +106,17 @@ def devanagari_to_kannada(text, final_virama=True, schwa_deletion=False):
     return out
 
 
+LENGTH_FREE = str.maketrans({"\u0940": "\u093F", "\u0942": "\u0941", "\u0908": "\u0907", "\u090A": "\u0909"})
+
+
+def for_model(kannada):
+    """Kannada-script Konkani as fine-tuned models read it: Devanagari with long and short
+    i/u merged. Mangalorean writing marks vowel length unevenly (ಪುಣ್ for Goan पूण, "but"), so
+    merging lets a model trained on Goan pairs recognise Mangalorean words. Only for model
+    input; text the model writes keeps its vowels."""
+    return kannada_to_devanagari(kannada).translate(LENGTH_FREE)
+
+
 def leftover(text):
     """Characters a conversion to Kannada could not place (still Devanagari or unassigned)."""
     return [c for c in text if "\u0900" <= c <= "\u097F" or ("\u0C80" <= c <= "\u0CFF" and unicodedata.category(c) == "Cn")]
