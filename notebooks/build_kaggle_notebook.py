@@ -37,8 +37,9 @@ the good pairs.
    [en-indic-dist-200M](https://huggingface.co/ai4bharat/indictrans2-en-indic-dist-200M).
 2. Make a read token at <https://huggingface.co/settings/tokens>. In this notebook: **Add-ons → Secrets →
    Add a new secret**, label `HF_TOKEN`, paste the token there (never in a cell).
-3. Upload `data/corpus/mono/` (the `.jsonl` files) as a Kaggle dataset and add it with **Add Input**.
-4. **Settings → Accelerator → GPU T4 x2**, and **Internet on**.
+3. Upload `data/corpus/mono/mt_v0.jsonl` (made by `pipeline/select_for_mt.py`) as a private Kaggle dataset
+   and add it here with **Add Input**.
+4. **Settings → Accelerator → GPU T4 x2**, and **Internet on** (both need a phone-verified Kaggle account).
 
 Run the test cell first. For the full run use **Save Version → Save & Run All (Commit)**: it keeps
 running for up to 12 hours with the browser closed. Download `bt_raw.jsonl` from the version's Output tab.
@@ -48,28 +49,34 @@ running for up to 12 hours with the browser closed. Download `bt_raw.jsonl` from
 import os, glob
 from kaggle_secrets import UserSecretsClient
 os.environ["HF_TOKEN"] = UserSecretsClient().get_secret("HF_TOKEN")
-INPUTS = sorted(f for f in glob.glob("/kaggle/input/**/*.jsonl", recursive=True)
-                if os.path.basename(f) in ("archive_org.jsonl", "veez.jsonl"))
-print(INPUTS)
+found = glob.glob("/kaggle/input/**/*.jsonl", recursive=True)
+INPUTS = sorted(f for f in found if os.path.basename(f).startswith("mt_")) or \
+         sorted(f for f in found if os.path.basename(f) in ("archive_org.jsonl", "veez.jsonl"))
+TOTAL = sum(1 for f in INPUTS for _ in open(f))
+print(INPUTS, TOTAL, "sentences")
 """),
     code(script("translit.py")),
     code(script("translate.py")),
-    md("**Test**: 128 sentences, about a minute. Check that the English makes sense and note the speed."),
+    md("**Test**: 512 sentences on one GPU, a few minutes. Check that the English makes sense; the speed sets the full run's size."),
     code("""
-!python translate.py {" ".join(INPUTS)} --out /kaggle/working/test.jsonl --max 128 --device cuda:0
-import json
+import json, subprocess
+log = subprocess.run(["python", "translate.py", *INPUTS, "--out", "/kaggle/working/test.jsonl", "--max", "512",
+                      "--device", "cuda:0"], capture_output=True, text=True)
+print(log.stdout[-2000:], log.stderr[-3000:])
+RATE = float([l for l in log.stdout.splitlines() if l.startswith("RATE")][-1].split()[1])
 for line in open("/kaggle/working/test.jsonl").readlines()[:15]:
     r = json.loads(line); print(r["rt_chrf"], "|", r["kok"], "|", r["en"])
 """),
     md("""
-**Full run** on both GPUs, one half each. `MAX` is how many sentences to translate; 300,000 is enough
-for v0. Set it from the speed the test printed: two GPUs translate about twice that speed, and a run
-must finish within 12 hours. If a run stops early, the partial `bt_raw_0/1.jsonl` files are still in the
-Output tab and are usable as they are.
+**Full run** on both GPUs, one half each. It translates everything in the input, or as much as the
+measured speed allows in `HOURS` (a Kaggle run stops at 12 hours). If a run stops early, the partial
+`bt_raw_0/1.jsonl` files are still in the Output tab and are usable as they are.
 """),
     code("""
-import subprocess, time
-MAX = 300_000
+import time
+HOURS = 10
+MAX = min(TOTAL, int(RATE * 2 * HOURS * 3600))
+print(f"test speed {RATE:.1f} sentences/s per GPU -> translating {MAX:,} of {TOTAL:,} sentences")
 procs = [subprocess.Popen(["python", "translate.py", *INPUTS, "--out", f"/kaggle/working/bt_raw_{k}.jsonl",
                            "--max", str(MAX), "--shard", f"{k}/2", "--device", f"cuda:{k}"],
                           stdout=open(f"/kaggle/working/log_{k}.txt", "w"), stderr=subprocess.STDOUT)

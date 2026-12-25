@@ -12,9 +12,9 @@ Almost all existing Konkani language data is Goan Konkani in Devanagari or Roman
 
 | Step | Dates | Status |
 | --- | --- | --- |
-| 1. Collect | Dec 21–24 | Done: about 1,300 distinct Kannada-script books from archive.org (a rerun of the list picks up about 1,200 items the first pass missed), 393 Amar Konkani PDFs (161 Veez issues), 37 Hugging Face and Kaggle datasets |
+| 1. Collect | Dec 21–24 | Done: 1,753 Kannada-script books from archive.org, 393 Amar Konkani PDFs (161 Veez issues), 37 Hugging Face and Kaggle datasets |
 | 2. Check a sample | Dec 24 | Done: 49 of 50 sampled books are Konkani with clean OCR; Veez text layers are unreadable, so Veez is OCRed |
-| 3. Clean | Dec 24–29 | Scripts ready: Veez OCR, Konkani-vs-Kannada filter, sentence splitting, dedupe; about 2,000 clean sentences per book on a 25-book test |
+| 3. Clean | Dec 24–25 | Done: 2.79 million clean sentences from 1,648 Konkani books (97 Kannada-language books dropped) and 95,000 from 157 Veez issues |
 | 4. Pair with English, early v0 | Dec 24–Jan 1 | Scripts ready: BPCC converted to Kannada script (about 190,000 pairs), Kaggle notebook for machine English with a round-trip filter |
 | 5. Train | Jan 2–5 | Planned: fine-tune IndicTrans2 (distilled 200M, both directions) on Kaggle; human check of 100 pairs |
 | 6. Evaluate and hand off | Jan 6–8 | Planned: scores, dataset card, report, handoff guide |
@@ -99,12 +99,15 @@ python pipeline/clean.py veez                         # Veez -> data/corpus/mono
 
 ```bash
 python pipeline/bpcc_to_kannada.py                     # BPCC Goan pairs -> data/corpus/pairs/translit.jsonl
+python pipeline/select_for_mt.py                       # pick ~300,000 sentences -> data/corpus/mono/mt_v0.jsonl
 python notebooks/build_kaggle_notebook.py              # rebuild the notebook after changing pipeline/
-# run notebooks/kaggle_translate.ipynb on Kaggle (steps inside), download bt_raw.jsonl into data/corpus/pairs/
+# upload mt_v0.jsonl to Kaggle and run notebooks/kaggle_translate.ipynb (steps inside),
+# then download bt_raw.jsonl into data/corpus/pairs/
 python pipeline/filter_bt.py data/corpus/pairs/bt_raw.jsonl   # -> data/corpus/pairs/bt.jsonl
 ```
 
 - `bpcc_to_kannada.py` converts BPCC's Goan Konkani (Devanagari) to Kannada script, adding the viramas that Mangalorean writing shows inside words (करचो → ಕರ್ಚೊ). The words stay Goan, so these pairs are tagged `layer: translit`, `style: goan`.
+- `select_for_mt.py` picks what to translate first: every Veez sentence plus up to 150 per book (complete sentences of 5 to 40 words), so the first run fits free Kaggle GPU time.
 - `translate.py` (run through the notebook) translates the clean Konkani sentences to English with IndicTrans2, translates the English back, and scores how close the round trip comes (`rt_chrf`, 0 to 100, ignoring Goan vs Mangalorean spelling). The two IndicTrans2 models are gated: accept their terms on Hugging Face first.
 - `filter_bt.py` keeps pairs with a good round-trip score and plain, non-repeating English, tagged `layer: bt`.
 

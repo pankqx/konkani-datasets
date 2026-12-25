@@ -134,7 +134,9 @@ def main():
                     rate = n / (time.time() - start)
                     print(f"{n}/{len(rows)}  {rate:.1f} sentences/s  about "
                           f"{(len(rows) - n) / rate / 3600:.1f} h left", flush=True)
-    print(f"done: {n} sentences in {(time.time() - start) / 60:.0f} min", flush=True)
+    secs = time.time() - start
+    print(f"done: {n} sentences in {secs / 60:.1f} min", flush=True)
+    print(f"RATE {n / secs:.2f}", flush=True)  # sentences per second, read by the notebook
 
 
 if __name__ == "__main__":
