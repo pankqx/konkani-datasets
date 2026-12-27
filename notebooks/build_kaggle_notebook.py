@@ -104,56 +104,157 @@ train_cells = [
     md("""
 # Fine-tune IndicTrans2 on Kannada-script Konkani (corpus v0)
 
-Trains the distilled 200M IndicTrans2 model on the BPCC pairs converted to Kannada script
-(`translit.jsonl`), so that it reads Kannada-script Konkani and its common words. The trained model is
-then used by `kaggle_translate.ipynb` for a better second translation run.
+Trains the distilled 200M IndicTrans2 models on Kannada-script Konkani pairs and scores them.
+
+* **Round 1** (inputs: `translit.jsonl` only): Konkani → English on the BPCC pairs converted to Kannada
+  script. Output `kok-en-v1/`, used by `kaggle_translate.ipynb` for a better translation run.
+* **Round 2** (also add the output of the translation notebook, which holds `bt_raw.jsonl`): filters
+  those translations (`bt.jsonl`, also kept in the Output), then trains two models at the same time,
+  one per GPU: English → Konkani `en-kok-v1/` and Konkani → English `kok-en-v2/`, each on the BPCC
+  pairs plus the machine pairs. The English → Konkani model learns real Mangalorean Konkani this way,
+  because the Konkani side of the machine pairs is the books and Veez text.
+
+At the end every model is scored on IN22-Gen, IN22-Conv and FLORES+ (converted to Kannada script),
+next to the ready-made models and any earlier fine-tuned model added as an input (`bench_scores.json`).
 
 **Before running (once):**
-1. On the laptop: `python pipeline/bpcc_to_kannada.py`. This writes `data/corpus/pairs/translit.jsonl`.
-2. Upload `translit.jsonl` as a private Kaggle dataset (for example `konkani-pairs-v0`).
-3. In this notebook, **Add Input**: that dataset and `konkani-mt-v0` (used to compare the models on real
-   Mangalorean sentences). **Accelerator: GPU T4 x2** (one GPU is used), **Internet on**, and the
-   `HF_TOKEN` secret as in the translation notebook.
+1. On Hugging Face, accept the terms of the two IndicTrans2 models and of
+   [IN22-Gen](https://huggingface.co/datasets/ai4bharat/IN22-Gen),
+   [IN22-Conv](https://huggingface.co/datasets/ai4bharat/IN22-Conv) and
+   [FLORES+](https://huggingface.co/datasets/openlanguagedata/flores_plus). A test set whose terms
+   are not accepted is skipped.
+2. **Add Input**: the dataset with `translit.jsonl` (`konkani-pairs-v0`), `konkani-mt-v0` (to compare the
+   models on real Mangalorean sentences), for round 2 the translation notebook's output, and optionally
+   the notebook whose output holds `kok-en-v1` (to score it too).
+3. **Accelerator: GPU T4 x2**, **Internet on**, and the `HF_TOKEN` secret as in the translation notebook.
 
 Use **Save Version → Save & Run All (Commit)**. A short test runs first (about 10 minutes); if it
-fails, the run stops there. The full training takes about 2 to 3 hours. The model ends up in the
-version's Output as `kok-en-v1/`.
+fails, the run stops there. Round 1 takes about 1 hour, round 2 about 3 to 4 hours.
 """),
     code(PIP),
     code("""
-import os, glob, json
+import os, glob, json, collections
 from kaggle_secrets import UserSecretsClient
 os.environ["HF_TOKEN"] = UserSecretsClient().get_secret("HF_TOKEN")
-os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 found = glob.glob("/kaggle/input/**/*.jsonl", recursive=True)
-PAIRS = [f for f in found if os.path.basename(f) == "translit.jsonl"]
-PROBE = ([f for f in found if os.path.basename(f).startswith("mt_")] + [""])[0]
-print("pairs:", PAIRS, "probe:", PROBE)
-assert PAIRS, "add the dataset with translit.jsonl as an input"
+named = lambda name: sorted(f for f in found if os.path.basename(f) == name)
+TRANSLIT = named("translit.jsonl")
+BT_RAW = named("bt_raw.jsonl")
+PROBE = (sorted(f for f in found if os.path.basename(f).startswith("mt_")) + [""])[0]
+# fine-tuned models added as inputs: scored at the end next to the new ones
+EARLIER = {}
+for p in glob.glob("/kaggle/input/**/konkani.json", recursive=True):
+    EARLIER.setdefault(json.load(open(p))["direction"], []).append(os.path.dirname(p))
+print("translit:", TRANSLIT, "\\nbt_raw:", BT_RAW, "\\nprobe:", PROBE, "\\nearlier models:", EARLIER)
+assert TRANSLIT, "add the dataset with translit.jsonl as an input"
+if BT_RAW:
+    with open(BT_RAW[0]) as f:
+        made_by = collections.Counter(json.loads(next(f))["model"] for _ in range(2000))
+    print("bt_raw.jsonl was translated by:", dict(made_by))
+"""),
+    md("""
+What to train. Each run: direction, output folder, the lowest round-trip score a machine pair needs,
+and the GPU. English → Konkani takes more machine pairs (its Konkani side is real text, so a weaker
+English side does less harm); Konkani → English learns from the English side, so it takes only the
+better ones.
+"""),
+    code("""
+if BT_RAW:   # round 2
+    RUNS = [("en-kok", "en-kok-v1", 20, 0), ("kok-en", "kok-en-v2", 30, 1)]
+else:        # round 1
+    RUNS = [("kok-en", "kok-en-v1", 0, 0)]
 """),
     code(script("translit.py")),
     code(script("translate.py")),
+    code(script("filter_bt.py")),
     code(script("train.py")),
-    md("**Test**: 60 training steps, then the scores and examples. Checks that everything works before the long run."),
+    code(script("benchmarks.py")),
+    code(script("evaluate.py")),
+    md("**Machine pairs** (round 2): drop leaked words, wrong lengths and repeats; the round-trip score is kept for each run to use."),
     code("""
-import subprocess, shutil
-probe = ["--probe", PROBE, "--probe-sentences", "50"] if PROBE else []
-r = subprocess.run(["python", "train.py", "--direction", "kok-en", "--pairs", *PAIRS, "--out", "/kaggle/working/test-run",
-                    "--max-steps", "60", "--eval-steps", "30", "--dev-size", "200", "--eval-sentences", "50", *probe],
-                   capture_output=True, text=True)
-print(r.stdout[-6000:]); print(r.stderr[-4000:])
-assert r.returncode == 0, "the test failed: see the error above"
-shutil.rmtree("/kaggle/working/test-run", ignore_errors=True)
-shutil.rmtree("/kaggle/working/test-run_checkpoints", ignore_errors=True)
+import subprocess, shutil, time
+W = "/kaggle/working"
+PAIRS = list(TRANSLIT)
+if BT_RAW:
+    r = subprocess.run(["python", "filter_bt.py", BT_RAW[0], "--min-chrf", "0", "--out", f"{W}/bt.jsonl"],
+                       capture_output=True, text=True)
+    print(r.stdout[-3000:], r.stderr[-3000:])
+    assert r.returncode == 0
+    PAIRS.append(f"{W}/bt.jsonl")
+"""),
+    md("**Test sets**: IN22-Gen, IN22-Conv and FLORES+ devtest, Goan Konkani converted to Kannada script."),
+    code("""
+r = subprocess.run(["python", "benchmarks.py", "--out", f"{W}/test"], capture_output=True, text=True)
+print(r.stdout, r.stderr[-3000:])
+TESTS = sorted(glob.glob(f"{W}/test/*.jsonl"))
+"""),
+    code("""
+def train(direction, out, min_rt, gpu, extra, log):
+    probe = ["--probe", PROBE] if PROBE and direction == "kok-en" else []
+    # checkpoints go to /tmp: two runs' worth would crowd the 20 GB Output folder
+    cmd = ["python", "train.py", "--direction", direction, "--pairs", *PAIRS, "--out", f"{W}/{out}",
+           "--checkpoints", f"/tmp/{out}_checkpoints", "--min-rt", str(min_rt), *probe, *extra]
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu))
+    return subprocess.Popen(cmd, env=env, stdout=open(log, "w"), stderr=subprocess.STDOUT)
+
+def wait(procs, logs, every):
+    while any(p.poll() is None for p in procs):
+        time.sleep(every)
+        for log in logs:
+            tail = open(log, errors="replace").read().replace("\\r", "\\n").strip().splitlines()[-1:]
+            print(os.path.basename(log), tail)
+    return [p.returncode for p in procs]
+"""),
+    md("**Test**: 60 training steps of every run, then the scores. Checks that everything works before the long run."),
+    code("""
+logs = [f"{W}/test_{d}.txt" for d, *_ in RUNS]
+procs = [train(d, f"test-{d}", m, g, ["--max-steps", "60", "--eval-steps", "30", "--dev-size", "200",
+                                       "--eval-sentences", "50", "--probe-sentences", "50"], log)
+         for (d, _, m, g), log in zip(RUNS, logs)]
+codes = wait(procs, logs, 30)
+for log in logs:
+    print(f"==== {log}\\n" + open(log, errors="replace").read().replace("\\r", "\\n")[-5000:])
+assert codes == [0] * len(RUNS), f"the test failed (exit codes {codes}): see the log above"
+for d, *_ in RUNS:
+    shutil.rmtree(f"{W}/test-{d}", ignore_errors=True)
+    shutil.rmtree(f"/tmp/test-{d}_checkpoints", ignore_errors=True)
 """),
     md("**Full training**: 2 passes over the pairs, keeping the best model by held-out loss."),
     code("""
-probe = ["--probe", PROBE, "--probe-sentences", "500"] if PROBE else []
-r = subprocess.run(["python", "train.py", "--direction", "kok-en", "--pairs", *PAIRS, "--out", "/kaggle/working/kok-en-v1",
-                    "--epochs", "2", *probe], capture_output=True, text=True)
-print(r.stdout[-12000:]); print(r.stderr[-4000:])
-shutil.rmtree("/kaggle/working/kok-en-v1_checkpoints", ignore_errors=True)
-print(open("/kaggle/working/kok-en-v1/scores.json").read())
+logs = [f"{W}/train_{out}.txt" for _, out, *_ in RUNS]
+procs = [train(d, out, m, g, ["--epochs", "2"], log) for (d, out, m, g), log in zip(RUNS, logs)]
+codes = wait(procs, logs, 600)
+print("exit codes:", codes)
+for (d, out, *_), log in zip(RUNS, logs):
+    shutil.rmtree(f"/tmp/{out}_checkpoints", ignore_errors=True)
+    print(f"==== {out}\\n" + open(log, errors="replace").read().replace("\\r", "\\n")[-8000:])
+"""),
+    md("**Scores on the test sets**: the ready-made models, earlier fine-tuned models added as inputs, and the new ones."),
+    code("""
+BASE = {"kok-en": "ai4bharat/indictrans2-indic-en-dist-200M", "en-kok": "ai4bharat/indictrans2-en-indic-dist-200M"}
+new = {d: f"{W}/{out}" for (d, out, *_), c in zip(RUNS, codes) if c == 0}
+procs, logs = [], []
+for gpu, d in enumerate(["en-kok", "kok-en"]):
+    models = [BASE[d], *EARLIER.get(d, []), *([new[d]] if d in new else [])]
+    if TESTS and len(models) > 1:
+        logs.append(f"{W}/bench_{d}.txt")
+        procs.append(subprocess.Popen(
+            ["python", "evaluate.py", *TESTS, f"--{d}", *models, "--out", f"{W}/bench_{d}.json",
+             "--outputs", f"{W}/bench_{d}_outputs.jsonl"], env=dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu)),
+            stdout=open(logs[-1], "w"), stderr=subprocess.STDOUT))
+print("exit codes:", wait(procs, logs, 120))
+bench = {}
+for d in ("kok-en", "en-kok"):
+    if os.path.exists(f"{W}/bench_{d}.json"):
+        bench.update(json.load(open(f"{W}/bench_{d}.json")))
+json.dump(bench, open(f"{W}/bench_scores.json", "w"), indent=2)
+for d, tests in bench.items():
+    for test, models in tests.items():
+        for name, s in models.items():
+            print(f"{d:7} {test:10} {name:55} " + "  ".join(f"{k} {v}" for k, v in s.items() if k != "sentences"))
+for _, out, *_ in RUNS:
+    if os.path.exists(f"{W}/{out}/scores.json"):
+        print(out, open(f"{W}/{out}/scores.json").read())
 """),
 ]
 

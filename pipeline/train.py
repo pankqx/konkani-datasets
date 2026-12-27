@@ -12,9 +12,11 @@ spelling, not just a new domain. Konkani is fed to the model as Devanagari
 the target). A fixed 0.5% of the pairs (at most --dev-size) is held out for scoring.
 
 The output folder holds the model, konkani.json (the base model and input form, which
-translate.py reads) and scores.json: chrF++ and BLEU on the held-out pairs for the base
-and the fine-tuned model, and, with --probe, how often each leaves non-English words in
-its translation of real Mangalorean sentences (lower is better).
+translate.py reads) and scores.json: chrF++ and BLEU on the held-out pairs of each layer
+(translit: human BPCC translations; bt: machine English, so for kok-en its score only shows
+agreement with the earlier model) for the base and the fine-tuned model, and, with --probe,
+how often each leaves non-English words in its translation of real Mangalorean sentences
+(lower is better; names count too). Probe sentences are kept out of training.
 """
 import argparse
 import hashlib
@@ -68,8 +70,15 @@ def load_pairs(paths, min_rt):
     return rows
 
 
-def split(rows, dev_size):
-    dev = [r for r in rows if int(hashlib.md5(r["id"].encode()).hexdigest(), 16) % 200 == 0][:dev_size]
+def split(rows, dev_size, exclude=()):
+    """Hold out a fixed 0.5% of each layer (at most dev_size per layer); drop rows in exclude."""
+    rows = [r for r in rows if r["id"] not in exclude]
+    dev, per_layer = [], {}
+    for r in rows:
+        layer = r.get("layer", "pairs")
+        if int(hashlib.md5(r["id"].encode()).hexdigest(), 16) % 200 == 0 and per_layer.get(layer, 0) < dev_size:
+            dev.append(r)
+            per_layer[layer] = per_layer.get(layer, 0) + 1
     dev_ids = {r["id"] for r in dev}
     return [r for r in rows if r["id"] not in dev_ids], dev
 
@@ -110,6 +119,7 @@ def main():
     ap.add_argument("--eval-sentences", type=int, default=500, help="held-out pairs translated for scores")
     ap.add_argument("--probe", help="mono jsonl (mt_v0.jsonl) for the non-English-word check")
     ap.add_argument("--probe-sentences", type=int, default=500)
+    ap.add_argument("--checkpoints", help="folder for checkpoints (default: OUT_checkpoints); about 5 GB")
     a = ap.parse_args()
 
     import torch
@@ -120,7 +130,14 @@ def main():
                               Seq2SeqTrainer, Seq2SeqTrainingArguments)
 
     src_lang, tgt_lang, base = LANG[a.direction]
-    train_rows, dev_rows = split(load_pairs(a.pairs, a.min_rt), a.dev_size)
+    probe_rows = []
+    if a.probe:
+        with open(a.probe, encoding="utf-8") as f:
+            probe_rows = [json.loads(line) for line in f]
+        random.Random(1).shuffle(probe_rows)
+        probe_rows = probe_rows[:a.probe_sentences]
+    # probe sentences never go into training, or the check would measure memory
+    train_rows, dev_rows = split(load_pairs(a.pairs, a.min_rt), a.dev_size, {r["id"] for r in probe_rows})
     print(f"{len(train_rows)} training pairs, {len(dev_rows)} held out", flush=True)
 
     ip = IndicProcessor(inference=False)
@@ -146,7 +163,7 @@ def main():
         model.set_label_smoothing(0.1)
 
     args = Seq2SeqTrainingArguments(
-        output_dir=a.out + "_checkpoints", eval_strategy="steps", save_strategy="steps",
+        output_dir=a.checkpoints or a.out + "_checkpoints", eval_strategy="steps", save_strategy="steps",
         eval_steps=a.eval_steps, save_steps=a.eval_steps, logging_steps=50, save_total_limit=1,
         load_best_model_at_end=True, metric_for_best_model="eval_loss", greater_is_better=False,
         per_device_train_batch_size=a.batch, per_device_eval_batch_size=a.batch,
@@ -168,28 +185,28 @@ def main():
     del trainer, model
     torch.cuda.empty_cache()
 
-    # scores: base model vs fine-tuned, on the same held-out pairs
+    # scores: base model vs fine-tuned, on the same held-out pairs, per layer (translit, bt)
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
-    sample = dev_rows[:a.eval_sentences]
-    scores = {}
-    probe = []
-    if a.probe:
-        with open(a.probe, encoding="utf-8") as f:
-            probe = [json.loads(line)["text"] for line in f]
-        random.Random(1).shuffle(probe)
-        probe = probe[:a.probe_sentences]
-    examples = {}
+    layers = {}
+    for r in dev_rows:
+        layers.setdefault(r.get("layer", "pairs"), []).append(r)
+    probe = [r["text"] for r in probe_rows]
+    scores, examples = {}, {}
     for label, name in (("base", base), ("fine_tuned", a.out)):
         model = Translator(name, device)
-        if a.direction == "kok-en":
-            src = [model.source(r["kok"]) for r in sample]
-            refs = [r["en"] for r in sample]
-        else:
-            src = [r["en"] for r in sample]
-            refs = [kannada_to_devanagari(r["kok"]) for r in sample]
-        hyp = translate_all(model, src, src_lang, tgt_lang)
-        scores[label] = {"chrF++": round(CHRF(word_order=2).corpus_score(hyp, [refs]).score, 1),
-                         "BLEU": round(BLEU().corpus_score(hyp, [refs]).score, 1)}
+        scores[label] = {}
+        for layer, rows in sorted(layers.items()):
+            sample = rows[:a.eval_sentences]
+            if a.direction == "kok-en":
+                src = [model.source(r["kok"]) for r in sample]
+                refs = [r["en"] for r in sample]
+            else:
+                src = [r["en"] for r in sample]
+                refs = [kannada_to_devanagari(r["kok"]) for r in sample]
+            hyp = translate_all(model, src, src_lang, tgt_lang)
+            scores[label][layer] = {"chrF++": round(CHRF(word_order=2).corpus_score(hyp, [refs]).score, 1),
+                                    "BLEU": round(BLEU().corpus_score(hyp, [refs]).score, 1),
+                                    "sentences": len(sample)}
         if probe and a.direction == "kok-en":
             english = translate_all(model, [model.source(t) for t in probe], src_lang, tgt_lang)
             scores[label]["probe_non_english_word_%"] = unknown_rate(english)
