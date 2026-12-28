@@ -8,16 +8,16 @@ A research project with the Department of Computer Applications (PG) and the Kon
 
 Almost all existing Konkani language data is Goan Konkani in Devanagari or Roman script (see [docs/existing_datasets.md](docs/existing_datasets.md)). Mangalorean Konkani, written in Kannada script by newspapers such as Veez and Raknno, has no public parallel corpus and no translation model.
 
-## Status (2026-12-27)
+## Status (2026-12-28)
 
 | Step | Dates | Status |
 | --- | --- | --- |
 | 1. Collect | Dec 21–24 | Done: 1,753 Kannada-script books from archive.org, 393 Amar Konkani PDFs (161 Veez issues), 37 Hugging Face and Kaggle datasets |
 | 2. Check a sample | Dec 24 | Done: 49 of 50 sampled books are Konkani with clean OCR; Veez text layers are unreadable, so Veez is OCRed |
 | 3. Clean | Dec 24–25 | Done: 2.79 million clean sentences from 1,648 Konkani books (97 Kannada-language books dropped) and 95,000 from 157 Veez issues |
-| 4. Pair with English, early v0 | Dec 24–Jan 1 | In progress: 189,789 BPCC pairs in Kannada script; 308,150 book and Veez sentences machine-translated twice (second time with the fine-tuned model): 242,064 pass the content checks, 85,635 also the round-trip check |
-| 5. Train | Dec 26–Jan 5 | In progress: Konkani → English v1 done (held-out BLEU 36.8 → 47.0, chrF++ 60.8 → 67.9); round 2 (English → Konkani v1, Konkani → English v2) ready to run; human check of 100 pairs from Jan 2 |
-| 6. Evaluate and hand off | Jan 6–8 | Planned: scores, dataset card, report, handoff guide |
+| 4. Pair with English, v0 | Dec 24–28 | Done: corpus v0, 431,853 machine-made pairs (189,789 `translit`, 242,064 `bt`), see [docs/corpus_v0_card.md](docs/corpus_v0_card.md) |
+| 5. Train | Dec 26–28 | Done: Konkani → English `kok-en-v1` and English → Konkani `en-kok-v1` (scores in the card); human check of 100 pairs from Jan 2 |
+| 6. Check and hand off | Jan 2–8 | Planned: human check of 100 pairs (Merel), report for Dr Pinto, handoff guide for Renita |
 
 Full plan: <https://claude.ai/artifact/4PMga8nbtSj9tMHUezrKU1>
 
@@ -139,6 +139,14 @@ python pipeline/evaluate.py data/corpus/test/*.jsonl --out bench_scores.json \
 ```
 
 `benchmarks.py` converts the Goan Devanagari side of the standard Konkani test sets to Kannada script, so scores can be set beside published IndicTrans2 numbers. These sets are Goan Konkani, so they cannot show how well a model handles Mangalorean words; the `bt` rows of `scores.json` and the human check do that. `evaluate.py` scores every model on every set (the ready-made Konkani → English model also on the original Devanagari, to show what the script conversion costs) and can write every translation for reading.
+
+## Corpus v0
+
+```bash
+python pipeline/package_v0.py data/corpus/pairs/translit.jsonl data/corpus/pairs/bt.jsonl   # -> release/konkani-kn-en-v0/
+```
+
+`bt.jsonl` here is the one the round 2 training notebook writes (second translation run, `filter_bt.py --min-chrf 0`). The release folder holds both layers with a `split` field (`dev` marks the pairs held out in training), `stats.json`, and the dataset card [docs/corpus_v0_card.md](docs/corpus_v0_card.md) as its README.
 
 ## Known text problems
 
