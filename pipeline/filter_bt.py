@@ -10,6 +10,10 @@ when its English contains such a leaked word. A leaked word is one that is not E
 (wordfreq), appears in many outputs, and is not capitalised almost every time it appears
 inside a sentence, as real names are (Kundapur, Bantwal, Mendonsa).
 
+The fine-tuned model sometimes ends a sentence with invented runs such as
+"(1) (2) (3) (3) (3)" or "(Mother) (Mother-in-law) ...". Such pairs are dropped as repeats
+or length: they also blew up the token length of a training batch.
+
 Trailing runs of dots and quotes are trimmed first. Writes data/corpus/pairs/bt.jsonl
 (layer "bt") and bt_stats.json, and prints the round-trip score distribution of what is kept.
 """
@@ -26,6 +30,8 @@ LETTER = re.compile(r"[^\W\d_]")
 LATIN = re.compile(r"[A-Za-z]")
 TAIL = re.compile(r"(?:\s*[.\"'“”‘’]){4,}\s*$")
 DOTS = re.compile(r"\.{4,}")
+KANNADA = re.compile(r"[\u0C80-\u0CFF]")
+RUN = re.compile(r"(.)\1{5,}")  # "!!!!!!", "NNNNNN"
 
 
 def tidy_english(en):
@@ -62,9 +68,13 @@ def problem(r, min_chrf, leaks):
         return "not_english"
     words = TOKEN.findall(en)
     lower = [w.lower() for w in words]
-    if not 0.6 <= len(words) / max(1, len(kok.split())) <= 2.5:
+    if not 0.6 <= len(words) / max(1, len(kok.split())) <= 2.5 or len(en) > min(400, 3 * len(kok) + 30):
         return "length"
     if len(words) >= 6 and len(set(lower)) < 0.5 * len(words):
+        return "repeats"
+    # chunks with no letters, like "(3)", beyond those the Konkani has (numbers, dates)
+    extra = sum(not LETTER.search(t) for t in en.split()) - sum(not KANNADA.search(t) for t in kok.split())
+    if extra >= 3 or RUN.search(en):
         return "repeats"
     if any(w in leaks for w in lower) or ("pune" in lower and "ಪುಣೆ" not in kok):
         return "untranslated_word"

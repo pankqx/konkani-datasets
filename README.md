@@ -15,7 +15,7 @@ Almost all existing Konkani language data is Goan Konkani in Devanagari or Roman
 | 1. Collect | Dec 21–24 | Done: 1,753 Kannada-script books from archive.org, 393 Amar Konkani PDFs (161 Veez issues), 37 Hugging Face and Kaggle datasets |
 | 2. Check a sample | Dec 24 | Done: 49 of 50 sampled books are Konkani with clean OCR; Veez text layers are unreadable, so Veez is OCRed |
 | 3. Clean | Dec 24–25 | Done: 2.79 million clean sentences from 1,648 Konkani books (97 Kannada-language books dropped) and 95,000 from 157 Veez issues |
-| 4. Pair with English, early v0 | Dec 24–Jan 1 | In progress: 189,789 BPCC pairs in Kannada script; 308,150 book and Veez sentences machine-translated twice (second time with the fine-tuned model): 246,607 pass the content checks, 86,680 also the round-trip check |
+| 4. Pair with English, early v0 | Dec 24–Jan 1 | In progress: 189,789 BPCC pairs in Kannada script; 308,150 book and Veez sentences machine-translated twice (second time with the fine-tuned model): 242,064 pass the content checks, 85,635 also the round-trip check |
 | 5. Train | Dec 26–Jan 5 | In progress: Konkani → English v1 done (held-out BLEU 36.8 → 47.0, chrF++ 60.8 → 67.9); round 2 (English → Konkani v1, Konkani → English v2) ready to run; human check of 100 pairs from Jan 2 |
 | 6. Evaluate and hand off | Jan 6–8 | Planned: scores, dataset card, report, handoff guide |
 
@@ -113,7 +113,7 @@ python pipeline/filter_bt.py data/corpus/pairs/bt_raw.jsonl --min-chrf 0   # -> 
 
 First run (Dec 25, ready-made model, 7 hours on Kaggle T4 x2): 308,150 sentences translated; 67,250 pairs kept at round-trip chrF 30 or more. Their English is often wrong, so they serve English → Konkani training (where the Konkani side, real writing, is the target) better than Konkani → English.
 
-Second run (Dec 27, with the fine-tuned `kok-en-v1`): half as many sentences with a Konkani word left untranslated (34,692 instead of 66,545), 246,607 pairs pass the content checks (201,741 before) and 86,680 also pass round-trip chrF 30 (67,250 before). Sentences with OCR debris still get invented English; the round-trip score catches most of them.
+Second run (Dec 27, with the fine-tuned `kok-en-v1`): half as many sentences with a Konkani word left untranslated (34,692 instead of 66,545), 242,064 pairs pass the content checks (201,741 before) and 85,635 also pass round-trip chrF 30 (67,250 before). Sentences with OCR debris still get invented English; the round-trip score catches most of them, and invented tails such as "(1) (2) (3) (3)" are dropped by rule.
 
 ## Training
 

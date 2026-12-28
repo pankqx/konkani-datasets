@@ -129,7 +129,8 @@ next to the ready-made models and any earlier fine-tuned model added as an input
 3. **Accelerator: GPU T4 x2**, **Internet on**, and the `HF_TOKEN` secret as in the translation notebook.
 
 Use **Save Version → Save & Run All (Commit)**. A short test runs first (about 10 minutes); if it
-fails, the run stops there. Round 1 takes about 1 hour, round 2 about 3 to 4 hours.
+fails, the run stops there (it starts with the longest batch, so running out of GPU memory shows up
+in the test). Round 1 takes about 1 hour, round 2 about 3 to 4 hours.
 """),
     code(PIP),
     code("""
@@ -193,8 +194,9 @@ def train(direction, out, min_rt, gpu, extra, log):
     probe = ["--probe", PROBE] if PROBE and direction == "kok-en" else []
     # checkpoints go to /tmp: two runs' worth would crowd the 20 GB Output folder
     cmd = ["python", "train.py", "--direction", direction, "--pairs", *PAIRS, "--out", f"{W}/{out}",
-           "--checkpoints", f"/tmp/{out}_checkpoints", "--min-rt", str(min_rt), *probe, *extra]
-    env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu))
+           "--checkpoints", f"/tmp/{out}_checkpoints", "--min-rt", str(min_rt), "--batch", "16", "--accum", "4",
+           *probe, *extra]
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu), PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
     return subprocess.Popen(cmd, env=env, stdout=open(log, "w"), stderr=subprocess.STDOUT)
 
 def wait(procs, logs, every):

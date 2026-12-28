@@ -111,8 +111,10 @@ def main():
     ap.add_argument("--min-rt", type=float, default=0, help="skip machine pairs with a lower rt_chrf")
     ap.add_argument("--epochs", type=float, default=2)
     ap.add_argument("--max-steps", type=int, default=-1)
-    ap.add_argument("--batch", type=int, default=32)
-    ap.add_argument("--accum", type=int, default=2)
+    # 16 x 4 = 64 pairs per update. 32 x 2 ran out of memory on a 16 GB T4 once the book
+    # sentences were added: the trainer starts with the longest batch, up to 256 tokens a side.
+    ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--accum", type=int, default=4)
     ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--eval-steps", type=int, default=500)
     ap.add_argument("--dev-size", type=int, default=1500)
