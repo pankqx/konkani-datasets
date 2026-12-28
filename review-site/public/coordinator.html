@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Coordinator · Konkani sentence check</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0e6b55">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Kannada:wght@400;500;600&family=Noto+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/"><span class="brand-kn">ಕೊಂಕಣಿ</span> Sentence check</a>
+    <span class="top-link muted">Coordinator</span>
+  </header>
+
+  <main>
+    <section id="locked" hidden>
+      <h1>Coordinator page</h1>
+      <form id="key-form" class="card">
+        <label for="key">Coordinator key</label>
+        <input id="key" autocomplete="off" spellcheck="false">
+        <p class="hint">Open the coordinator link you were sent, or paste the key here. This browser remembers it.</p>
+        <button class="btn primary wide" type="submit">Open</button>
+        <p id="key-error" class="error" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <section id="board" hidden>
+      <h1>Volunteers and progress</h1>
+
+      <h2>1. Invite volunteers</h2>
+      <div class="card">
+        <p>Send everyone the same link. Each person gets their own set of 40 sentences automatically, and can stop and continue later.</p>
+        <div class="copybox"><input id="site-link" readonly aria-label="Link for volunteers"><button class="btn" id="copy-link" type="button">Copy</button></div>
+        <div class="row-actions" style="margin-top:10px"><a class="btn primary" id="whatsapp" target="_blank" rel="noopener" style="display:grid;place-items:center;text-decoration:none">Share on WhatsApp</a></div>
+        <p class="hint" style="margin-bottom:0">When all 40 sets have someone, new volunteers get a set that another person already did, so two people check the same sentences. That is useful too: it shows how much reviewers agree.</p>
+      </div>
+
+      <h2>2. Progress <button class="btn link" id="refresh" type="button">Refresh</button> <span class="small" id="updated"></span></h2>
+      <div class="tiles">
+        <div class="tile"><div class="num" id="t-checked">–</div><div class="cap">sentences checked</div></div>
+        <div class="tile"><div class="num" id="t-sets">–</div><div class="cap">sets finished</div></div>
+        <div class="tile"><div class="num" id="t-people">–</div><div class="cap">volunteers</div></div>
+      </div>
+      <div class="card">
+        <div class="setgrid" id="setgrid"></div>
+        <div class="legend"><span>not started</span><span class="l-active">in progress</span><span class="l-done">finished</span><span class="l-twice">finished by two people</span></div>
+      </div>
+      <div class="card scroll">
+        <table>
+          <thead><tr><th>Volunteer</th><th>Set</th><th>Done</th><th>Last active</th></tr></thead>
+          <tbody id="people"></tbody>
+        </table>
+        <p class="hint" id="nobody" hidden>Nobody has started yet.</p>
+      </div>
+
+      <h2>3. Download the answers</h2>
+      <div class="card">
+        <p>One row per answer, with the sentence, the rating and any correction. The file opens in Excel or Google Sheets.</p>
+        <div class="row-actions">
+          <button class="btn primary" id="dl-csv" type="button">Download answers (CSV)</button>
+          <button class="btn" id="dl-json" type="button">Raw data (JSON)</button>
+        </div>
+        <p id="dl-error" class="error" role="alert" hidden></p>
+      </div>
+
+      <h2>4. Give someone a particular set</h2>
+      <div class="card">
+        <p>Only if you want to choose the set yourself, for example to have two friends check the same sentences.</p>
+        <div class="setpick"><label for="set-no">Set number</label><input id="set-no" type="number" min="1" max="40" value="1" inputmode="numeric"></div>
+        <div class="copybox"><input id="set-link" readonly aria-label="Link to this set"><button class="btn" id="copy-set" type="button">Copy</button></div>
+      </div>
+      <p class="small"><button class="btn link" id="forget" type="button">Forget the key on this browser</button></p>
+    </section>
+  </main>
+
+  <script type="module" src="/assets/coordinator.js"></script>
+</body>
+</html>

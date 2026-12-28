@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Konkani sentence check</title>
+  <meta name="description" content="Help check computer translations of Konkani sentences, one at a time.">
+  <meta name="theme-color" content="#0e6b55">
+  <meta property="og:title" content="Konkani sentence check">
+  <meta property="og:description" content="A computer translated Konkani sentences into English. Help us check them: 40 sentences, about 25 minutes, on your phone.">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Kannada:wght@400;500;600&family=Noto+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/"><span class="brand-kn">ಕೊಂಕಣಿ</span> Sentence check</a>
+    <a class="top-link" href="/guide">How to review</a>
+  </header>
+
+  <main>
+    <section id="welcome" class="screen" hidden>
+      <h1>Help check Konkani translations</h1>
+      <p class="lead">A computer translated these Konkani sentences into English. You read each one and say how good the English is. Your answers help build a Konkani–English collection in Kannada script for research.</p>
+      <ul class="facts">
+        <li><strong>40 sentences</strong> in a set, about 20 to 30 minutes</li>
+        <li>Stop any time and continue later. Your answers are kept on this phone and sent as you go.</li>
+        <li>Correcting the English is welcome but optional.</li>
+      </ul>
+
+      <div id="resume-box" class="card resume" hidden>
+        <p>Welcome back, <strong id="resume-name"></strong>. You have done <strong id="resume-count"></strong> of the <span id="resume-size"></span> sentences in set <span id="resume-set"></span>.</p>
+        <button id="resume-btn" class="btn primary wide" type="button">Continue</button>
+        <button id="switch-btn" class="btn link" type="button">I'm someone else</button>
+      </div>
+
+      <form id="start-form" class="card" novalidate>
+        <label for="name">Your name</label>
+        <input id="name" name="name" autocomplete="name" maxlength="60" placeholder="For example, Priya D'Souza">
+        <p class="hint">Type the same name if you continue on another phone. It is only used to organise the work.</p>
+        <button id="start-btn" class="btn primary wide" type="submit">Start</button>
+        <p id="start-error" class="error" role="alert" hidden></p>
+      </form>
+      <p class="small">New to this? <a href="/guide">Read the two-minute guide</a> first.</p>
+    </section>
+
+    <section id="review" class="screen" hidden>
+      <div class="progress" aria-hidden="true"><div class="progress-bar" id="bar"></div></div>
+      <div class="meta"><span id="pos"></span><span id="sync" class="sync" aria-live="polite"></span></div>
+
+      <article class="card sentence">
+        <p class="tag" id="tag" hidden>Spelling check</p>
+        <p class="label" id="kok-label">Konkani</p>
+        <p class="kok" id="kok" lang="gom"></p>
+        <p class="label en-label" id="en-label">English, written by a computer</p>
+        <p class="en" id="en" lang="en"></p>
+      </article>
+
+      <h2 class="question" id="question">How good is this English?</h2>
+      <div class="ratings" id="ratings" role="radiogroup" aria-labelledby="question"></div>
+      <button class="btn link skip" id="skip" type="button" aria-pressed="false">Not sure? Skip this one</button>
+
+      <details id="fix-box" class="fix">
+        <summary id="fix-summary">Correct the English</summary>
+        <p class="hint" id="fix-hint">Write the English the way you would say it. Simple English is fine.</p>
+        <textarea id="fix" rows="3" spellcheck="true"></textarea>
+        <div class="fix-tools"><span class="edited" id="fix-edited" hidden>Changed</span><button class="btn link" id="fix-clear" type="button">Clear</button><button class="btn link" id="fix-reset" type="button">Undo changes</button></div>
+      </details>
+
+      <details id="kok-box" class="fix">
+        <summary>The Konkani has a mistake</summary>
+        <p class="hint">Sentences from old scanned books sometimes have broken or wrong letters. Correct the Konkani here if you can.</p>
+        <textarea id="kok-fix" rows="3" lang="gom"></textarea>
+      </details>
+
+      <details id="note-box" class="fix">
+        <summary>Add a note</summary>
+        <textarea id="note" rows="2" placeholder="Anything we should know about this sentence"></textarea>
+      </details>
+
+      <nav class="nav">
+        <button class="btn" id="back" type="button">Back</button>
+        <button class="btn primary" id="next" type="button">Next</button>
+      </nav>
+      <p class="keys">Keyboard: 1 to 4 to rate, S to skip, Enter for next</p>
+    </section>
+
+    <section id="finish" class="screen" hidden>
+      <div class="done-mark" aria-hidden="true">✓</div>
+      <h1>Thank you, <span id="fin-name"></span>!</h1>
+      <p class="lead">You checked <strong id="fin-count"></strong> sentences<span id="fin-fixes"></span>.</p>
+      <p id="fin-sync" class="sync-big" aria-live="polite"></p>
+      <button class="btn wide" id="retry" type="button" hidden>Try sending again</button>
+      <button class="btn primary wide" id="another" type="button">Check another 40</button>
+      <button class="btn wide" id="look-again" type="button">Look over my answers</button>
+      <p class="error" id="another-error" role="alert" hidden></p>
+      <p class="small"><a href="#" id="download">Download a copy of my answers</a>. You only need it if <span class="contact"></span> asks for it.</p>
+    </section>
+
+    <p class="small" id="contact-line" hidden>Questions? Message <span class="contact"></span>.</p>
+  </main>
+
+  <script type="module" src="/assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "konkani-review",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node tools/dev-server.js"
+  },
+  "dependencies": {
+    "@vercel/blob": "3.0.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

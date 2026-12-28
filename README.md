@@ -148,6 +148,10 @@ python pipeline/package_v0.py data/corpus/pairs/translit.jsonl data/corpus/pairs
 
 `bt.jsonl` here is the one the round 2 training notebook writes (second translation run, `filter_bt.py --min-chrf 0`). The release folder holds both layers with a `split` field (`dev` marks the pairs held out in training), `stats.json`, and the dataset card [docs/corpus_v0_card.md](docs/corpus_v0_card.md) as its README.
 
+## Human check
+
+Volunteers check pairs on a small website in `review-site/` (hosted on Vercel): one sentence at a time, a rating from Correct to Wrong, and optional corrections. `pipeline/make_review_sets.py` builds 40 sets of 40 sentences from corpus v0, none of them used in training. See [review-site/README.md](review-site/README.md).
+
 ## Known text problems
 
 - Veez PDF text layers are scrambled (some pages use the old Nudi font encoding, others a garbled layer), so `ocr_veez.py` reads every page with Tesseract's Kannada model instead.
@@ -161,6 +165,7 @@ scrapers/   download scripts and the external dataset catalogue
 analysis/   data checks (Konkani vs Kannada, OCR quality)
 pipeline/   OCR, cleaning, Kannada <-> Devanagari conversion, BPCC conversion, translation, filtering, training, test sets, scoring
 notebooks/  Kaggle notebooks for translation and training (built from pipeline/ by build_kaggle_notebook.py)
-docs/       summaries, such as existing_datasets.md
+docs/       summaries and the corpus v0 dataset card
+review-site/ website where volunteers rate and correct pairs (Vercel)
 data/       downloaded and generated data (not in git)
 ```
