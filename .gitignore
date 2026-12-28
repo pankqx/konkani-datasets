@@ -1,5 +1,7 @@
 # Downloaded and generated data stays out of git (size and copyright)
 data/
+# the review site's sentence sets are small and needed to serve the site
+!review-site/public/data/
 __pycache__/
 *.pyc
 .venv/
