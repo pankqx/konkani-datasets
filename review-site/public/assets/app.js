@@ -29,6 +29,7 @@ let saving = null;
 let saveAgain = false;
 let lastFailed = false;
 let advanceTimer = null;
+let lastHiddenSave = 0;
 
 function readState() {
   try {
@@ -472,7 +473,10 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'hidden' || !state.set) return;
   const pending = dirtyCount() || (state.finished && !state.finishSent);
   const urgent = state.finished && !state.finishSent;
-  if (pending && (urgent || Date.now() - (state.lastSave || 0) > HIDDEN_GAP_MS)) save({ keepalive: true });
+  if (pending && (urgent || Date.now() - lastHiddenSave > HIDDEN_GAP_MS)) {
+    lastHiddenSave = Date.now();
+    save({ keepalive: true });
+  }
 });
 window.addEventListener('online', () => {
   if (dirtyCount() || (state.finished && !state.finishSent)) save();
