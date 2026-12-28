@@ -12,12 +12,15 @@ const TR = [
   { r: 3, label: 'Small mistakes', hint: 'The meaning is still clear', cls: 'ok' },
   { r: 2, label: 'Big mistakes', hint: 'Important parts are wrong or missing', cls: 'poor' },
   { r: 1, label: 'Wrong', hint: 'Unrelated or made up', cls: 'bad' },
+  { r: 'kbad', label: 'The Konkani is bad', hint: 'Broken letters, wrong words or not real Konkani', cls: 'kbad' },
 ];
 const SP = [
   { r: 3, label: 'Reads fine', hint: 'Easy to read, even if some words are Goan', cls: 'good' },
   { r: 2, label: 'Some spellings look odd', hint: 'Readable, but some words look wrong', cls: 'poor' },
   { r: 1, label: 'Hard to read', hint: 'Many words look wrong', cls: 'bad' },
+  { r: 'kbad', label: 'The Konkani is bad', hint: 'Broken letters, wrong words or not real Konkani', cls: 'kbad' },
 ];
+const KBAD = 'kbad'; // the Konkani itself is bad, so the English is not rated
 
 const $ = (id) => document.getElementById(id);
 const pad = (n) => String(n).padStart(2, '0');
@@ -257,7 +260,7 @@ function render() {
   fix.lang = sp ? 'gom' : 'en';
   fix.value = edited ?? original;
   $('fix-edited').hidden = !edited;
-  $('fix-box').open = !!edited || (typeof a.r === 'number' && a.r < (sp ? 3 : 4));
+  $('fix-box').open = !!edited || (typeof a.r === 'number' && a.r < (sp ? 3 : 4)) || (sp && a.r === KBAD);
 
   $('kok-box').hidden = sp;
   $('kok-fix').value = (!sp && a.kok) || it.kok;
@@ -283,18 +286,28 @@ function choose(r) {
   const it = current();
   const a = answerFor(it, true);
   const sp = it.type === 'sp';
+  const was = a.r;
   a.r = r;
   a.t = Date.now();
+  if (r === KBAD) a.bad = true;
+  else if (was === KBAD && !a.kok) delete a.bad;
   spend(a);
   touch(it);
   const top = sp ? 3 : 4;
   const edited = sp ? a.kok : a.en;
-  for (const b of $('ratings').children) b.setAttribute('aria-checked', String(Number(b.dataset.r) === r));
+  for (const b of $('ratings').children) b.setAttribute('aria-checked', String(b.dataset.r === String(r)));
   $('skip').setAttribute('aria-pressed', String(r === 'skip'));
   $('next').disabled = false;
   $('bar').style.width = `${(100 * answered()) / items().length}%`;
   if (r === 'skip') {
     next();
+  } else if (r === KBAD) {
+    // Offer to correct the Konkani; the volunteer moves on with Next.
+    if (sp) $('fix-box').open = true;
+    else $('kok-box').open = true;
+  } else if (was === KBAD && !sp && !a.kok && $('kok-box').open) {
+    $('kok-box').open = false;
+    if (r < top) $('fix-box').open = true;
   } else if (r === top && !edited && !a.bad && !a.note) {
     advanceTimer = setTimeout(next, 350);
   } else if (r < top) {
@@ -393,6 +406,7 @@ document.addEventListener('keydown', (e) => {
   const max = it.type === 'sp' ? 3 : 4;
   if (/^[1-4]$/.test(k) && Number(k) <= max) choose(Number(k));
   else if (k === 's') choose('skip');
+  else if (k === 'k') choose(KBAD);
   else if (k === 'enter' && document.activeElement?.tagName === 'BUTTON') return;
   else if (k === 'enter' || k === 'arrowright') next();
   else if (k === 'arrowleft') $('back').click();

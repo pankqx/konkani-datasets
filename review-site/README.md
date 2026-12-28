@@ -2,7 +2,9 @@
 
 A small website where Konkani speakers check the corpus, one sentence at a time.
 Volunteers rate each machine translation (Correct, Small mistakes, Big mistakes, Wrong),
-can correct the English or the Konkani, and their answers are stored privately on Vercel.
+or answer "The Konkani is bad" when the source sentence itself is broken (stored as
+`r: "kbad"` with `bad: true`). They can correct the English or the Konkani, and their
+answers are stored privately on Vercel.
 
 ## What volunteers see
 

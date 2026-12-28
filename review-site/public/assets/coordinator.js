@@ -3,8 +3,8 @@
 const KEY_STORE = 'kreview.coordkey';
 const IDLE_MS = 48 * 3600 * 1000;
 const RATING_TEXT = {
-  tr: { 4: 'Correct', 3: 'Small mistakes', 2: 'Big mistakes', 1: 'Wrong', skip: 'Skipped' },
-  sp: { 3: 'Reads fine', 2: 'Some spellings look odd', 1: 'Hard to read', skip: 'Skipped' },
+  tr: { 4: 'Correct', 3: 'Small mistakes', 2: 'Big mistakes', 1: 'Wrong', kbad: 'Konkani is bad', skip: 'Skipped' },
+  sp: { 3: 'Reads fine', 2: 'Some spellings look odd', 1: 'Hard to read', kbad: 'Konkani is bad', skip: 'Skipped' },
 };
 
 const $ = (id) => document.getElementById(id);
