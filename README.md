@@ -140,7 +140,7 @@ python pipeline/evaluate.py data/corpus/test/volunteers.jsonl data/corpus/mangal
     --en-kok ai4bharat/indictrans2-en-indic-dist-200M models/en-kok-v1 models/en-kok-mlr-v1 models/en-kok-mlr-v2 --out mangalorean_scores.json
 ```
 
-- `select_mangalorean.py` also scores every sentence by its own words, because the style label covers a whole book: of 202,699 pairs labelled Mangalorean, 7,540 read as Saraswat (GSB pages in Veez, mixed books) and are dropped. It keeps 132,502 pairs for training, and leaves out every sentence on the review site (`review_ids.txt`). `--drop` leaves out sources the volunteers find weak.
+- `select_mangalorean.py` also scores every sentence by its own words, because the style label covers a whole book: of 202,699 pairs labelled Mangalorean, 7,540 read as Saraswat (GSB pages in Veez, mixed books) and are dropped. It also drops 20,066 sentences where more than a fifth of the words appear in no other book or issue, mostly scanning mistakes. 112,530 pairs are left for training. It leaves out every sentence on the review site (`review_ids.txt`). `--drop` leaves out sources the volunteers find weak.
 - `volunteer_test.py` turns the review site's CSV into a test set of Mangalorean sentences checked by people, the fair way to compare old and new models.
 
 ### Test sets

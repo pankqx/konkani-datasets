@@ -12,6 +12,11 @@ The score is naive Bayes on the words and word endings that tell the two apart (
 are ignored: OCR loses many of them in Mangalorean books. One short sentence says little, so
 its score is averaged with its neighbours in the same book or issue.
 
+Merel's first notes from the review site pointed at a second problem: Mangalorean sentences that
+don't sound right because of scanning mistakes (ಡೆಡಿಚ್ಮಾ). So a training sentence is also dropped
+when more than a fifth of its words appear in no other book or issue (--max-rare). That loses
+some rare names and words too, and misses mistakes that happen often.
+
 Writes three files to --out, which never share a sentence:
   train.jsonl  the pairs to train on. The sentences the volunteers review are left out
                (pipeline/review_ids.txt, hashed ids), so that corrected ones are a fair test.
@@ -88,6 +93,20 @@ def sentence_scores(rows, odds):
     return out
 
 
+def plain(word):
+    return word.replace("\u200C", "").replace("\u200D", "")
+
+
+def rare_share(rows):
+    """For each sentence, the share of its words found in no other Mangalorean book or issue."""
+    seen = defaultdict(set)
+    for r in rows:
+        if r["style"] == "mangalorean":
+            for w in tokens(r["kok"]):
+                seen[plain(w)].add(r["origin"])
+    return {r["id"]: statistics.mean(len(seen[plain(w)]) <= 1 for w in tokens(r["kok"]) or [""]) for r in rows}
+
+
 def part(row_id):
     return int(hashlib.md5(row_id.encode()).hexdigest(), 16) % 200
 
@@ -101,6 +120,7 @@ def main():
     ap.add_argument("bt")
     ap.add_argument("--out", required=True, help="folder for train.jsonl, dev.jsonl, test.jsonl")
     ap.add_argument("--min-rt", type=float, default=20, help="lowest round-trip score of a pair")
+    ap.add_argument("--max-rare", type=float, default=0.2, help="largest share of words found in one source only")
     ap.add_argument("--review-ids", default=os.path.join(HERE, "review_ids.txt"))
     ap.add_argument("--drop", nargs="*", default=[], help="sources to leave out (origin or its beginning)")
     a = ap.parse_args()
@@ -117,6 +137,7 @@ def main():
     for d in docs.values():
         score.update(sentence_scores(d, odds))
 
+    rare = rare_share(rows)
     stats = Counter()
     files = {"train": [], "dev": [], "test": [], "dropped_saraswat": []}
     for r in rows:
@@ -135,6 +156,8 @@ def main():
             why = "volunteers_review_it"
         elif any(r["origin"].startswith(d) for d in a.drop):
             why = "dropped_source"
+        elif rare[r["id"]] > a.max_rare:
+            why = "rare_words"
         else:
             why = "dev" if part(r["id"]) == 1 else "train"
         stats[why] += 1
