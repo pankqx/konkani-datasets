@@ -12,15 +12,20 @@ const TR = [
   { r: 3, label: 'Small mistakes', hint: 'The meaning is still clear', cls: 'ok' },
   { r: 2, label: 'Big mistakes', hint: 'Important parts are wrong or missing', cls: 'poor' },
   { r: 1, label: 'Wrong', hint: 'Unrelated or made up', cls: 'bad' },
+  { r: 'notmlr', label: 'Konkani, but not Mangalorean', hint: 'You understand it, but the words or spellings are Goan, GSB or another kind of Konkani', cls: 'notmlr' },
   { r: 'kbad', label: 'The Konkani is bad', hint: 'Broken letters, wrong words or not real Konkani', cls: 'kbad' },
 ];
 const SP = [
-  { r: 3, label: 'Reads fine', hint: 'Easy to read, even if some words are Goan', cls: 'good' },
+  { r: 3, label: 'Reads fine', hint: 'Easy to read, the way Mangaloreans write', cls: 'good' },
   { r: 2, label: 'Some spellings look odd', hint: 'Readable, but some words look wrong', cls: 'poor' },
   { r: 1, label: 'Hard to read', hint: 'Many words look wrong', cls: 'bad' },
+  { r: 'notmlr', label: 'Konkani, but not Mangalorean', hint: 'You understand it, but the words or spellings are Goan, GSB or another kind of Konkani', cls: 'notmlr' },
   { r: 'kbad', label: 'The Konkani is bad', hint: 'Broken letters, wrong words or not real Konkani', cls: 'kbad' },
 ];
-const KBAD = 'kbad'; // the Konkani itself is bad, so the English is not rated
+// Answers about the Konkani itself: the English is not rated for these.
+const KBAD = 'kbad'; // broken letters, wrong words or not real Konkani
+const NOTMLR = 'notmlr'; // real Konkani, but not Mangalorean (Goan, GSB, ...)
+const ABOUT_KOK = [NOTMLR, KBAD];
 
 const $ = (id) => document.getElementById(id);
 const pad = (n) => String(n).padStart(2, '0');
@@ -227,6 +232,12 @@ function render() {
   const box = $('ratings');
   box.replaceChildren();
   for (const opt of sp ? SP : TR) {
+    if (opt.r === ABOUT_KOK[0]) {
+      const sep = document.createElement('p');
+      sep.className = 'r-sep';
+      sep.textContent = 'Or, if the Konkani itself is the problem:';
+      box.append(sep);
+    }
     const b = document.createElement('button');
     b.type = 'button';
     b.className = `rating ${opt.cls}`;
@@ -260,11 +271,12 @@ function render() {
   fix.lang = sp ? 'gom' : 'en';
   fix.value = edited ?? original;
   $('fix-edited').hidden = !edited;
-  $('fix-box').open = !!edited || (typeof a.r === 'number' && a.r < (sp ? 3 : 4)) || (sp && a.r === KBAD);
+  $('fix-box').open = !!edited || (typeof a.r === 'number' && a.r < (sp ? 3 : 4)) || (sp && ABOUT_KOK.includes(a.r));
 
   $('kok-box').hidden = sp;
   $('kok-fix').value = (!sp && a.kok) || it.kok;
-  $('kok-box').open = !sp && (!!a.bad || !!a.kok);
+  kokBoxText(a);
+  $('kok-box').open = !sp && (!!a.bad || !!a.kok || a.r === NOTMLR);
   $('note').value = a.note || '';
   $('note-box').open = !!a.note;
 
@@ -289,30 +301,58 @@ function choose(r) {
   const was = a.r;
   a.r = r;
   a.t = Date.now();
-  if (r === KBAD) a.bad = true;
-  else if (was === KBAD && !a.kok) delete a.bad;
+  const top = sp ? 3 : 4;
+  if (!sp) {
+    kokBoxText(a);
+    if (ABOUT_KOK.includes(r)) {
+      // Offer to correct the Konkani; the volunteer moves on with Next.
+      $('kok-box').open = true;
+    } else if (ABOUT_KOK.includes(was) && !a.kok) {
+      $('kok-box').open = false;
+      if (r < top) $('fix-box').open = true;
+    }
+  } else if (ABOUT_KOK.includes(r)) {
+    $('fix-box').open = true;
+  }
+  syncBad(it, a);
   spend(a);
   touch(it);
-  const top = sp ? 3 : 4;
   const edited = sp ? a.kok : a.en;
-  for (const b of $('ratings').children) b.setAttribute('aria-checked', String(b.dataset.r === String(r)));
+  for (const b of $('ratings').querySelectorAll('.rating')) b.setAttribute('aria-checked', String(b.dataset.r === String(r)));
   $('skip').setAttribute('aria-pressed', String(r === 'skip'));
   $('next').disabled = false;
   $('bar').style.width = `${(100 * answered()) / items().length}%`;
   if (r === 'skip') {
     next();
-  } else if (r === KBAD) {
-    // Offer to correct the Konkani; the volunteer moves on with Next.
-    if (sp) $('fix-box').open = true;
-    else $('kok-box').open = true;
-  } else if (was === KBAD && !sp && !a.kok && $('kok-box').open) {
-    $('kok-box').open = false;
-    if (r < top) $('fix-box').open = true;
+  } else if (ABOUT_KOK.includes(r) || (ABOUT_KOK.includes(was) && !sp && $('kok-box').open)) {
+    // stay: the volunteer may type the Konkani
   } else if (r === top && !edited && !a.bad && !a.note) {
     advanceTimer = setTimeout(next, 350);
   } else if (r < top) {
     $('fix-box').open = true;
   }
+}
+
+// "The Konkani has a mistake" box: for "not Mangalorean" it asks for the Mangalorean way.
+function kokBoxText(a) {
+  const mlr = a.r === NOTMLR;
+  $('kok-summary').textContent = mlr ? 'Write it the Mangalorean way' : 'The Konkani has a mistake';
+  $('kok-hint').textContent = mlr
+    ? 'If you can, write the same sentence the way you would say it in Mangalorean Konkani. You can leave it as it is.'
+    : 'Sentences from old scanned books sometimes have broken or wrong letters. Correct the Konkani here if you can.';
+}
+
+// bad = "the Konkani has a mistake": always for "The Konkani is bad", never for
+// "not Mangalorean" (its box holds a Mangalorean version), else when the box is used.
+function syncBad(it, a) {
+  if (it.type === 'sp') {
+    if (a.r === KBAD) a.bad = true;
+    else delete a.bad;
+    return;
+  }
+  const want = a.r === KBAD || (a.r !== NOTMLR && ($('kok-box').open || !!a.kok));
+  if (want) a.bad = true;
+  else delete a.bad;
 }
 
 function setText(field, value) {
@@ -329,7 +369,7 @@ function setText(field, value) {
   } else if (field === 'kok') {
     if (v && v !== it.kok) a.kok = v;
     else delete a.kok;
-    a.bad = true;
+    syncBad(it, a);
   } else if (field === 'note') {
     if (v) a.note = v;
     else delete a.note;
@@ -364,12 +404,9 @@ $('kok-box').addEventListener('toggle', () => {
   const it = current();
   if (!it || it.type === 'sp') return;
   const a = answerFor(it, true);
-  const want = $('kok-box').open || !!a.kok;
-  if (!!a.bad !== want) {
-    if (want) a.bad = true;
-    else delete a.bad;
-    touch(it);
-  }
+  const before = !!a.bad;
+  syncBad(it, a);
+  if (!!a.bad !== before) touch(it);
 });
 $('skip').addEventListener('click', () => choose('skip'));
 $('next').addEventListener('click', next);
@@ -407,6 +444,7 @@ document.addEventListener('keydown', (e) => {
   if (/^[1-4]$/.test(k) && Number(k) <= max) choose(Number(k));
   else if (k === 's') choose('skip');
   else if (k === 'k') choose(KBAD);
+  else if (k === 'm') choose(NOTMLR);
   else if (k === 'enter' && document.activeElement?.tagName === 'BUTTON') return;
   else if (k === 'enter' || k === 'arrowright') next();
   else if (k === 'arrowleft') $('back').click();

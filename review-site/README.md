@@ -2,8 +2,9 @@
 
 A small website where Konkani speakers check the corpus, one sentence at a time.
 Volunteers rate each machine translation (Correct, Small mistakes, Big mistakes, Wrong),
-or answer "The Konkani is bad" when the source sentence itself is broken (stored as
-`r: "kbad"` with `bad: true`). They can correct the English or the Konkani, and their
+or answer about the Konkani itself: "Konkani, but not Mangalorean" (`r: "notmlr"`; its
+optional box holds a Mangalorean version in `kok`) or "The Konkani is bad" (`r: "kbad"`,
+`bad: true`). They can correct the English or the Konkani, and their
 answers are stored privately on Vercel.
 
 ## What volunteers see
@@ -30,9 +31,14 @@ answers are stored privately on Vercel.
   as a Mangalorean test set.
 - `sample_key.json` (not served) records each sentence's layer, split, band and round-trip
   score, for analysis. The site never shows the scores.
+- `lib/sources.js` (server only, made from `sample_key.json`) maps each sentence to its
+  source group: Mangalorean books, GSB/Saraswat books, Veez, or Goan (BPCC). Only the
+  coordinator's download and results table use it; the book labels come from the
+  dialect classifier in `pipeline/clean.py`.
 
 ```bash
 python pipeline/make_review_sets.py release/konkani-kn-en-v0 --out review-site
+python pipeline/review_sources.py review-site
 ```
 
 If you change the number of sets, also change `SETS` in `lib/common.js`.
@@ -47,8 +53,9 @@ particular set.
 ## Coordinator page
 
 `/coordinator#key=<COORD_KEY>` shows the invite link with a WhatsApp button, progress per
-set and per volunteer, and downloads every answer as CSV (one row per answer, with the
-sentence shown) or raw JSON. The key is the `COORD_KEY` environment variable on Vercel.
+set and per volunteer, a results table by source (share of good English, not Mangalorean
+and bad Konkani), and downloads every answer as CSV (one row per answer, with the sentence
+shown and its source, book or issue, dialect label, split and round-trip band) or raw JSON. The key is the `COORD_KEY` environment variable on Vercel.
 
 ## Storage and limits
 
@@ -56,7 +63,7 @@ Answers go to a private Vercel Blob store, one file per volunteer per set
 (`r/sNN/<name-id>.json`) plus a marker when a set is finished. The Hobby plan allows 2,000
 writes and lists a month and pauses Blob for 30 days if that is exceeded, so the page sends
 in batches: about 7 writes per finished set. 100 finished sets use about 700. Every
-coordinator page refresh uses one more.
+coordinator page refresh, results view and download uses one more.
 
 ## Running it locally
 

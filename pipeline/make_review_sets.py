@@ -98,6 +98,7 @@ def main():
     with open(args.out / "sample_key.json", "w", encoding="utf-8") as f:
         json.dump(key, f, ensure_ascii=False, indent=0)
     print(f"{args.sets} sets of {size}; {len(key['items'])} distinct sentences")
+    print("now run: python pipeline/review_sources.py", args.out)
 
 
 if __name__ == "__main__":

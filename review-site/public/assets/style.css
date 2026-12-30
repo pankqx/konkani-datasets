@@ -15,6 +15,8 @@
   --bad: #ad352b;
   --bad-bg: #f8e1dd;
   --kbad: #5b4a8a;
+  --notmlr: #245d8f;
+  --notmlr-bg: #e2ecf6;
   --kbad-bg: #ebe6f5;
   --radius: 14px;
   --kn: "Noto Sans Kannada", "Tunga", "Kedage", "Nirmala UI", sans-serif;
@@ -159,7 +161,10 @@ textarea[lang="gom"], .kn { font-family: var(--kn); font-size: 1.08rem; }
 .rating.ok[aria-checked="true"] { border-color: var(--ok); background: var(--ok-bg); }
 .rating.poor[aria-checked="true"] { border-color: var(--poor); background: var(--poor-bg); }
 .rating.bad[aria-checked="true"] { border-color: var(--bad); background: var(--bad-bg); }
-.rating.kbad { margin-top: 8px; border-style: dashed; }
+.r-sep { margin: 10px 2px -2px; font-size: 0.92rem; font-weight: 600; color: var(--muted); }
+.rating.notmlr, .rating.kbad { border-style: dashed; }
+.rating.notmlr .dot { color: var(--notmlr); }
+.rating.notmlr[aria-checked="true"] { border-style: solid; border-color: var(--notmlr); background: var(--notmlr-bg); }
 .rating.kbad .dot { color: var(--kbad); }
 .rating.kbad[aria-checked="true"] { border-style: solid; border-color: var(--kbad); background: var(--kbad-bg); }
 .skip { display: block; margin: 8px auto 4px; }
@@ -242,6 +247,9 @@ td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .setpick input { width: 90px; }
 td .sub { display: block; margin-top: 4px; font-size: 0.8rem; color: var(--muted); }
 .scroll { overflow-x: auto; }
+.results th { text-transform: none; letter-spacing: 0; font-size: 0.82rem; }
+.results th, .results td { padding: 8px 6px; }
+.results td.n { font-size: 1rem; font-weight: 600; }
 
 @media (max-width: 420px) {
   h1 { font-size: 1.4rem; }

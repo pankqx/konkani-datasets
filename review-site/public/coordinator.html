@@ -59,9 +59,24 @@
         <p class="hint" id="nobody" hidden>Nobody has started yet.</p>
       </div>
 
-      <h2>3. Download the answers</h2>
+      <h2>3. Results by source</h2>
       <div class="card">
-        <p>One row per answer, with the sentence, the rating and any correction. The file opens in Excel or Google Sheets.</p>
+        <p>How each kind of sentence is doing. Volunteers never see where a sentence came from.</p>
+        <button class="btn primary" id="res-btn" type="button">Show results</button>
+        <p id="res-error" class="error" role="alert" hidden></p>
+        <p class="hint" id="res-none" hidden>No answers yet.</p>
+        <div class="scroll" id="res-table" hidden style="margin-top:12px">
+          <table class="results">
+            <thead><tr><th>Source</th><th>Good</th><th>Not Mangalorean</th><th>Konkani bad</th></tr></thead>
+            <tbody id="results"></tbody>
+          </table>
+          <p class="hint" style="margin-bottom:0">Good: English rated Correct or Small mistakes (for the Goan spelling checks: Reads fine). Skipped sentences are not counted. The book labels Mangalorean and GSB/Saraswat were made by a computer, so a high "Not Mangalorean" for Mangalorean books means that label is off too.</p>
+        </div>
+      </div>
+
+      <h2>4. Download the answers</h2>
+      <div class="card">
+        <p>One row per answer, with the sentence, where it came from, the rating and any correction. The file opens in Excel or Google Sheets.</p>
         <div class="row-actions">
           <button class="btn primary" id="dl-csv" type="button">Download answers (CSV)</button>
           <button class="btn" id="dl-json" type="button">Raw data (JSON)</button>
@@ -69,7 +84,7 @@
         <p id="dl-error" class="error" role="alert" hidden></p>
       </div>
 
-      <h2>4. Give someone a particular set</h2>
+      <h2>5. Give someone a particular set</h2>
       <div class="card">
         <p>Only if you want to choose the set yourself, for example to have two friends check the same sentences.</p>
         <div class="setpick"><label for="set-no">Set number</label><input id="set-no" type="number" min="1" max="40" value="1" inputmode="numeric"></div>

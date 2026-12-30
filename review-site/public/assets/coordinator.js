@@ -3,9 +3,10 @@
 const KEY_STORE = 'kreview.coordkey';
 const IDLE_MS = 48 * 3600 * 1000;
 const RATING_TEXT = {
-  tr: { 4: 'Correct', 3: 'Small mistakes', 2: 'Big mistakes', 1: 'Wrong', kbad: 'Konkani is bad', skip: 'Skipped' },
-  sp: { 3: 'Reads fine', 2: 'Some spellings look odd', 1: 'Hard to read', kbad: 'Konkani is bad', skip: 'Skipped' },
+  tr: { 4: 'Correct', 3: 'Small mistakes', 2: 'Big mistakes', 1: 'Wrong', notmlr: 'Konkani, but not Mangalorean', kbad: 'Konkani is bad', skip: 'Skipped' },
+  sp: { 3: 'Reads fine', 2: 'Some spellings look odd', 1: 'Hard to read', notmlr: 'Konkani, but not Mangalorean', kbad: 'Konkani is bad', skip: 'Skipped' },
 };
+const SOURCE_ORDER = ['Mangalorean books', 'Veez', 'GSB/Saraswat books', 'Goan (BPCC)'];
 
 const $ = (id) => document.getElementById(id);
 const pad = (n) => String(n).padStart(2, '0');
@@ -160,7 +161,71 @@ function download(name, text, type) {
 async function fetchAll() {
   const data = await call('/api/answers');
   if (!data.ok) throw new Error(data.error === 'key' ? 'That key did not work.' : 'Could not load the answers. Try again.');
-  return data.files;
+  return { files: data.files || [], sources: data.sources || {} };
+}
+
+// Every answer with its sentence and source, in set order.
+async function allRows() {
+  const { files, sources } = await fetchAll();
+  const setNos = [...new Set(files.map((f) => f.set))];
+  const sets = {};
+  await Promise.all(setNos.map(async (s) => {
+    sets[s] = await fetch(`/data/sets/s${pad(s)}.json`).then((r) => r.json());
+  }));
+  files.sort((a, b) => a.set - b.set || a.name.localeCompare(b.name));
+  const rows = [];
+  for (const f of files) {
+    (sets[f.set]?.items || []).forEach((it, i) => {
+      const a = f.answers?.[it.id];
+      if (a) rows.push({ f, it, a, no: i + 1, src: sources[it.id] || {} });
+    });
+  }
+  return { files, rows };
+}
+
+const pct = (n, d) => (d ? `${Math.round((100 * n) / d)}%` : '–');
+
+async function showResults() {
+  const btn = $('res-btn');
+  const err = $('res-error');
+  err.hidden = true;
+  btn.disabled = true;
+  btn.textContent = 'Loading…';
+  try {
+    const { rows } = await allRows();
+    const by = {};
+    for (const { it, a, src } of rows) {
+      if (a.r === 'skip') continue;
+      const g = (by[src.source || 'Unknown'] ||= { n: 0, good: 0, notmlr: 0, kbad: 0, fixes: 0 });
+      g.n += 1;
+      if (a.r === 'notmlr') g.notmlr += 1;
+      else if (a.r === 'kbad') g.kbad += 1;
+      else if (it.type === 'sp' ? a.r === 3 : a.r >= 3) g.good += 1;
+      if (a.en || a.kok) g.fixes += 1;
+    }
+    const body = $('results');
+    body.replaceChildren();
+    const rank = (n) => (SOURCE_ORDER.includes(n) ? SOURCE_ORDER.indexOf(n) : 99);
+    const names = Object.keys(by).sort((x, y) => rank(x) - rank(y));
+    for (const name of names) {
+      const g = by[name];
+      const tr = document.createElement('tr');
+      const who = cell(name);
+      const sub = document.createElement('span');
+      sub.className = 'sub';
+      sub.textContent = `${g.n} ${g.n === 1 ? 'answer' : 'answers'}${g.fixes ? `, ${g.fixes} ${g.fixes === 1 ? 'correction' : 'corrections'}` : ''}`;
+      who.append(sub);
+      tr.append(who, cell(pct(g.good, g.n), 'n'), cell(pct(g.notmlr, g.n), 'n'), cell(pct(g.kbad, g.n), 'n'));
+      body.append(tr);
+    }
+    $('res-table').hidden = !names.length;
+    $('res-none').hidden = names.length > 0;
+  } catch (e) {
+    err.textContent = e.message;
+    err.hidden = false;
+  }
+  btn.disabled = false;
+  btn.textContent = 'Show results';
 }
 
 async function downloadCsv() {
@@ -170,26 +235,17 @@ async function downloadCsv() {
   btn.disabled = true;
   btn.textContent = 'Preparing…';
   try {
-    const files = await fetchAll();
-    const setNos = [...new Set(files.map((f) => f.set))];
-    const sets = {};
-    await Promise.all(setNos.map(async (s) => {
-      sets[s] = await fetch(`/data/sets/s${pad(s)}.json`).then((r) => r.json());
-    }));
-    const head = ['set', 'volunteer', 'item_no', 'item_id', 'check', 'rating', 'rating_text', 'corrected_english', 'corrected_konkani', 'konkani_has_mistake', 'note', 'seconds', 'answered_at', 'konkani_shown', 'english_shown'];
+    const { rows } = await allRows();
+    const head = ['set', 'volunteer', 'item_no', 'item_id', 'source', 'book_or_issue', 'dialect_label', 'split', 'rt_band', 'rt_chrf',
+      'check', 'rating', 'rating_text', 'corrected_english', 'corrected_konkani', 'konkani_has_mistake', 'note', 'seconds', 'answered_at', 'konkani_shown', 'english_shown'];
     const lines = [head.join(',')];
-    files.sort((a, b) => a.set - b.set || a.name.localeCompare(b.name));
-    for (const f of files) {
-      const items = sets[f.set]?.items || [];
-      items.forEach((it, i) => {
-        const a = f.answers?.[it.id];
-        if (!a) return;
-        const sp = it.type === 'sp';
-        lines.push([
-          f.set, f.name, i + 1, it.id, sp ? 'spelling' : 'translation', a.r, RATING_TEXT[it.type]?.[a.r] || '',
-          sp ? '' : a.en, a.kok, a.bad ? 'yes' : '', a.note, a.sec, a.t ? new Date(a.t).toISOString() : '', it.kok, it.en,
-        ].map(csvField).join(','));
-      });
+    for (const { f, it, a, no, src } of rows) {
+      const sp = it.type === 'sp';
+      lines.push([
+        f.set, f.name, no, it.id, src.source, src.origin, src.dialect, src.split, src.band, src.rt,
+        sp ? 'spelling' : 'translation', a.r, RATING_TEXT[it.type]?.[a.r] || '',
+        sp ? '' : a.en, a.kok, a.bad ? 'yes' : '', a.note, a.sec, a.t ? new Date(a.t).toISOString() : '', it.kok, it.en,
+      ].map(csvField).join(','));
     }
     const stamp = new Date().toISOString().slice(0, 10);
     download(`konkani-check-answers-${stamp}.csv`, `\ufeff${lines.join('\r\n')}\r\n`, 'text/csv;charset=utf-8');
@@ -205,7 +261,7 @@ async function downloadJson() {
   const err = $('dl-error');
   err.hidden = true;
   try {
-    const files = await fetchAll();
+    const { files } = await fetchAll();
     download(`konkani-check-answers-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(files, null, 1), 'application/json');
   } catch (e) {
     err.textContent = e.message;
@@ -225,6 +281,7 @@ $('copy-set').addEventListener('click', () => copy($('set-link'), $('copy-set'))
 $('set-no').addEventListener('input', setLink);
 $('dl-csv').addEventListener('click', downloadCsv);
 $('dl-json').addEventListener('click', downloadJson);
+$('res-btn').addEventListener('click', showResults);
 $('forget').addEventListener('click', () => {
   localStorage.removeItem(KEY_STORE);
   key = '';

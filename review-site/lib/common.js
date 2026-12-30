@@ -76,7 +76,7 @@ export function cleanAnswers(raw) {
   if (!raw || typeof raw !== 'object') return out;
   for (const [id, a] of Object.entries(raw).slice(0, MAX_ITEMS)) {
     if (typeof id !== 'string' || id.length > 200 || !a || typeof a !== 'object') continue;
-    const r = a.r === 'skip' || a.r === 'kbad' ? a.r : Number.isInteger(a.r) && a.r >= 1 && a.r <= 4 ? a.r : null;
+    const r = ['skip', 'kbad', 'notmlr'].includes(a.r) ? a.r : Number.isInteger(a.r) && a.r >= 1 && a.r <= 4 ? a.r : null;
     if (r === null) continue;
     const clean = { r };
     const en = text(a.en, 2000);
