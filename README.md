@@ -129,6 +129,20 @@ Round 1 (Dec 26): Konkani → English on the BPCC pairs only (`kok-en-v1`): BLEU
 
 Round 2 (the same notebook, with the translation notebook's output added as an input): filters the second run's translations, then trains English → Konkani (`en-kok-v1`, machine pairs with round-trip chrF ≥ 20) and Konkani → English (`kok-en-v2`, ≥ 30) at the same time, one per GPU.
 
+Mangalorean only (`notebooks/kaggle_mangalorean.ipynb`, steps inside; its one input is the round 2 notebook's output): volunteers found the mixed data often doesn't read as Mangalorean, so English → Konkani is trained again without the Goan and Saraswat/GSB pairs. Two models, one per GPU: `en-kok-mlr-v1` from the ready-made model, `en-kok-mlr-v2` going on from `en-kok-v1`. Konkani → English keeps the Goan pairs, its only large set with human English.
+
+```bash
+python pipeline/select_mangalorean.py data/corpus/pairs/bt.jsonl --out data/corpus/mangalorean   # train, dev, test
+python pipeline/train.py --direction en-kok --pairs data/corpus/mangalorean/train.jsonl \
+    --dev data/corpus/mangalorean/dev.jsonl --epochs 4 --out models/en-kok-mlr-v1
+python pipeline/volunteer_test.py konkani-check-answers-DATE.csv --bt data/corpus/pairs/bt.jsonl --out data/corpus/test/volunteers.jsonl
+python pipeline/evaluate.py data/corpus/test/volunteers.jsonl data/corpus/mangalorean/test.jsonl \
+    --en-kok ai4bharat/indictrans2-en-indic-dist-200M models/en-kok-v1 models/en-kok-mlr-v1 models/en-kok-mlr-v2 --out mangalorean_scores.json
+```
+
+- `select_mangalorean.py` also scores every sentence by its own words, because the style label covers a whole book: of 202,699 pairs labelled Mangalorean, 7,540 read as Saraswat (GSB pages in Veez, mixed books) and are dropped. It keeps 132,502 pairs for training, and leaves out every sentence on the review site (`review_ids.txt`). `--drop` leaves out sources the volunteers find weak.
+- `volunteer_test.py` turns the review site's CSV into a test set of Mangalorean sentences checked by people, the fair way to compare old and new models.
+
 ### Test sets
 
 ```bash

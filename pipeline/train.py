@@ -4,12 +4,15 @@ Meant for one Kaggle/Colab GPU (see notebooks/kaggle_train.ipynb).
 
     python pipeline/train.py --direction kok-en --pairs translit.jsonl --out kok-en-v1
     python pipeline/train.py --direction en-kok --pairs translit.jsonl bt.jsonl --out en-kok-v1
+    python pipeline/train.py --direction en-kok --pairs mangalorean.jsonl --dev mangalorean_dev.jsonl \
+        --init en-kok-v1 --out en-kok-mlr-v2          # go on from a fine-tuned model
     python pipeline/train.py ... --max-steps 100      # quick test of the whole pipeline
 
 The whole model is trained (not LoRA): it has to learn a new script and Mangalorean
 spelling, not just a new domain. Konkani is fed to the model as Devanagari
 (translit.for_model when it is the source, translit.kannada_to_devanagari when it is
-the target). A fixed 0.5% of the pairs (at most --dev-size) is held out for scoring.
+the target). A fixed 0.5% of the pairs (at most --dev-size) is held out for scoring, unless
+--dev names a file of held-out pairs (select_mangalorean.py writes one).
 
 The output folder holds the model, konkani.json (the base model and input form, which
 translate.py reads) and scores.json: chrF++ and BLEU on the held-out pairs of each layer
@@ -107,6 +110,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--direction", choices=sorted(LANG), required=True)
     ap.add_argument("--pairs", nargs="+", required=True, help="jsonl files with kok and en")
+    ap.add_argument("--dev", help="jsonl of pairs to hold out, instead of 0.5%% of --pairs")
+    ap.add_argument("--init", help="train.py folder to start from, instead of the ready-made model")
     ap.add_argument("--out", required=True)
     ap.add_argument("--min-rt", type=float, default=0, help="skip machine pairs with a lower rt_chrf")
     ap.add_argument("--epochs", type=float, default=2)
@@ -139,7 +144,13 @@ def main():
         random.Random(1).shuffle(probe_rows)
         probe_rows = probe_rows[:a.probe_sentences]
     # probe sentences never go into training, or the check would measure memory
-    train_rows, dev_rows = split(load_pairs(a.pairs, a.min_rt), a.dev_size, {r["id"] for r in probe_rows})
+    probe_ids = {r["id"] for r in probe_rows}
+    if a.dev:
+        dev_rows = load_pairs([a.dev], a.min_rt)[:a.dev_size]
+        out_ids = probe_ids | {r["id"] for r in load_pairs([a.dev], 0)}
+        train_rows = [r for r in load_pairs(a.pairs, a.min_rt) if r["id"] not in out_ids]
+    else:
+        train_rows, dev_rows = split(load_pairs(a.pairs, a.min_rt), a.dev_size, probe_ids)
     print(f"{len(train_rows)} training pairs, {len(dev_rows)} held out", flush=True)
 
     ip = IndicProcessor(inference=False)
@@ -159,7 +170,7 @@ def main():
         return d.map(encode, batched=True, remove_columns=["src", "tgt"], num_proc=4)
 
     train_ds, dev_ds = dataset(train_rows), dataset(dev_rows)
-    model = AutoModelForSeq2SeqLM.from_pretrained(base, trust_remote_code=True,
+    model = AutoModelForSeq2SeqLM.from_pretrained(a.init or base, trust_remote_code=True,
                                                   attn_implementation="eager", dropout=0.1)
     if hasattr(model, "set_label_smoothing"):
         model.set_label_smoothing(0.1)
@@ -181,7 +192,7 @@ def main():
     trainer.train()
     trainer.save_model(a.out)
     with open(os.path.join(a.out, "konkani.json"), "w") as f:
-        json.dump({"base": base, "direction": a.direction,
+        json.dump({"base": base, "init": os.path.basename(os.path.normpath(a.init or base)), "direction": a.direction,
                    "input_form": "norm" if a.direction == "kok-en" else "plain",
                    "pairs": [os.path.basename(p) for p in a.pairs], "train_pairs": len(train_rows)}, f)
     del trainer, model

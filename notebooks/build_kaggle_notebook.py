@@ -1,5 +1,5 @@
-"""Build notebooks/kaggle_translate.ipynb and notebooks/kaggle_train.ipynb from the pipeline
-scripts, so the notebooks need nothing from this (private) repository when they run on Kaggle.
+"""Build notebooks/kaggle_translate.ipynb, kaggle_train.ipynb and kaggle_mangalorean.ipynb from the
+pipeline scripts, so the notebooks need nothing from this (private) repository when they run on Kaggle.
 
     python notebooks/build_kaggle_notebook.py
 """
@@ -19,6 +19,7 @@ def code(text):
 
 
 def script(name):
+    """A cell that writes a file of pipeline/ next to the notebook."""
     with open(os.path.join(ROOT, "pipeline", name), encoding="utf-8") as f:
         return f"%%writefile {name}\n" + f.read()
 
@@ -261,6 +262,180 @@ for _, out, *_ in RUNS:
 ]
 
 
+mangalorean_cells = [
+    md("""
+# Mangalorean-only English → Konkani
+
+Trains English → Konkani on Mangalorean pairs only: no Goan (BPCC) pairs and no Saraswat/GSB pairs.
+Two models train at the same time, one per GPU, on the same pairs:
+
+* `en-kok-mlr-v1` starts from the ready-made IndicTrans2 model.
+* `en-kok-mlr-v2` goes on from `en-kok-v1`, which had learned from Goan and Mangalorean pairs together.
+
+Then the ready-made model, `en-kok-v1` and the two new ones translate Mangalorean sentences that none
+of them was trained on (`mangalorean_scores.json`, and `compare.csv` to read them side by side).
+
+**Before running:**
+1. **Add Input → Your Work → Notebooks → `3-TRAIN-ROUND-2`**. Its output has everything needed
+   (`bt.jsonl` and `en-kok-v1`).
+2. **Add-ons → Secrets**: switch on `HF_TOKEN` for this notebook.
+3. **Settings**: Accelerator **GPU T4 x2**, **Internet on**.
+4. **Save Version → Save & Run All (Commit)**. It takes about 2 to 3 hours, and the browser can be closed.
+
+A 10-minute test runs first; if something is wrong, the run stops there.
+
+**Later, when volunteers have answered:** download the answers (CSV) from the review site's coordinator
+page, upload the file as a private Kaggle dataset, and add it as an input together with this notebook's
+own output. The notebook then skips training and scores the models on the sentences people corrected.
+"""),
+    code(PIP),
+    code("""
+import os, glob, json, shutil, subprocess, time
+from kaggle_secrets import UserSecretsClient
+os.environ["HF_TOKEN"] = UserSecretsClient().get_secret("HF_TOKEN")
+W = "/kaggle/working"
+BT = sorted(glob.glob("/kaggle/input/**/bt.jsonl", recursive=True))
+ANSWERS = sorted(glob.glob("/kaggle/input/**/konkani-check-answers*.csv", recursive=True))
+EARLIER = {}   # English -> Konkani models among the inputs, by name
+for p in sorted(glob.glob("/kaggle/input/**/konkani.json", recursive=True)):
+    if json.load(open(p))["direction"] == "en-kok":
+        EARLIER[os.path.basename(os.path.dirname(p))] = os.path.dirname(p)
+print("pairs:", BT, "\\nanswers:", ANSWERS, "\\nmodels:", EARLIER)
+assert BT and "en-kok-v1" in EARLIER, "Add the output of the notebook 3-TRAIN-ROUND-2 as an input (Add Input > Your Work)"
+TRAIN = not any(name.startswith("en-kok-mlr") for name in EARLIER)   # False: only score
+DROP = []   # sources the volunteers found weak, for example ["veez/", "archive_org/pintra0000amar"]
+print("training" if TRAIN else "new models found among the inputs: scoring only")
+"""),
+    code(script("translit.py")),
+    code(script("translate.py")),
+    code(script("train.py")),
+    code(script("evaluate.py")),
+    code(script("select_mangalorean.py")),
+    code(script("volunteer_test.py")),
+    code(script("review_ids.txt")),
+    md("**Pairs**: keep the Mangalorean ones, without the sentences the volunteers review."),
+    code("""
+def run(*cmd):
+    r = subprocess.run(["python", *cmd], capture_output=True, text=True)
+    print(r.stdout[-4000:], r.stderr[-3000:])
+    assert r.returncode == 0, f"{cmd[0]} failed: see above"
+
+run("select_mangalorean.py", BT[0], "--out", f"{W}/mangalorean", *(["--drop", *DROP] if DROP else []))
+shutil.copy(f"{W}/mangalorean/test.jsonl", f"{W}/books_and_veez.jsonl")
+TESTS = [f"{W}/books_and_veez.jsonl"]
+if ANSWERS:
+    run("volunteer_test.py", *ANSWERS, "--bt", BT[0], "--out", f"{W}/volunteers.jsonl")
+    if os.path.getsize(f"{W}/volunteers.jsonl"):
+        TESTS.append(f"{W}/volunteers.jsonl")
+"""),
+    code("""
+RUNS = [("en-kok-mlr-v1", [], 0), ("en-kok-mlr-v2", ["--init", EARLIER["en-kok-v1"]], 1)]
+
+def train(out, start, gpu, extra, log):
+    cmd = ["python", "train.py", "--direction", "en-kok", "--pairs", f"{W}/mangalorean/train.jsonl",
+           "--dev", f"{W}/mangalorean/dev.jsonl", "--out", out, "--checkpoints", f"/tmp/{os.path.basename(out)}_checkpoints",
+           "--batch", "16", "--accum", "4", *start, *extra]
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu), PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
+    return subprocess.Popen(cmd, env=env, stdout=open(log, "w"), stderr=subprocess.STDOUT)
+
+def tail(log, n):
+    return open(log, errors="replace").read().replace("\\r", "\\n")[-n:]
+
+def wait(procs, logs, every):
+    while any(p.poll() is None for p in procs):
+        time.sleep(every)
+        for log in logs:
+            print(os.path.basename(log), tail(log, 400).strip().splitlines()[-1:])
+    return [p.returncode for p in procs]
+"""),
+    md("**Test**: 60 training steps of both models, then their scores. Checks that everything works before the long run."),
+    code("""
+if TRAIN:
+    logs = [f"{W}/test_{out}.txt" for out, *_ in RUNS]
+    procs = [train(f"/tmp/test-{out}", start, gpu, ["--max-steps", "60", "--eval-steps", "30", "--dev-size", "200",
+                                                    "--eval-sentences", "50"], log)
+             for (out, start, gpu), log in zip(RUNS, logs)]
+    codes = wait(procs, logs, 30)
+    for log in logs:
+        print(f"==== {log}\\n" + tail(log, 4000))
+    assert codes == [0, 0], f"the test failed (exit codes {codes}): see the log above"
+    for out, *_ in RUNS:
+        shutil.rmtree(f"/tmp/test-{out}", ignore_errors=True)
+        shutil.rmtree(f"/tmp/test-{out}_checkpoints", ignore_errors=True)
+"""),
+    md("**Full training**: up to 4 passes over the pairs, keeping the best model by held-out loss."),
+    code("""
+new = {}
+if TRAIN:
+    logs = [f"{W}/train_{out}.txt" for out, *_ in RUNS]
+    procs = [train(f"{W}/{out}", start, gpu, ["--epochs", "4"], log) for (out, start, gpu), log in zip(RUNS, logs)]
+    codes = wait(procs, logs, 600)
+    print("exit codes:", codes)
+    for (out, *_), log, c in zip(RUNS, logs, codes):
+        shutil.rmtree(f"/tmp/{out}_checkpoints", ignore_errors=True)
+        print(f"==== {out}\\n" + tail(log, 5000))
+        if c == 0:
+            new[out] = f"{W}/{out}"
+    assert new, "training failed: see the log above"
+"""),
+    md("""
+**Old against new**, on Mangalorean sentences no model was trained on. `books_and_veez` is the text of the
+books and Veez with machine-made English; `volunteers` (when there are answers) was checked by people.
+Higher is better. chrF++ is the main number.
+"""),
+    code("""
+MODELS = ["ai4bharat/indictrans2-en-indic-dist-200M", *EARLIER.values(), *new.values()]
+half = (len(MODELS) + 1) // 2
+procs, logs = [], []
+for gpu, models in enumerate([MODELS[:half], MODELS[half:]]):
+    logs.append(f"{W}/score_{gpu}.txt")
+    procs.append(subprocess.Popen(
+        ["python", "evaluate.py", *TESTS, "--en-kok", *models, "--out", f"/tmp/scores_{gpu}.json",
+         "--outputs", f"/tmp/outputs_{gpu}.jsonl"], env=dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu)),
+        stdout=open(logs[-1], "w"), stderr=subprocess.STDOUT))
+codes = wait(procs, logs, 60)
+if codes != [0, 0]:
+    print(*[tail(log, 3000) for log in logs])
+scores = {}
+for gpu in range(2):
+    if os.path.exists(f"/tmp/scores_{gpu}.json"):
+        for test, models in json.load(open(f"/tmp/scores_{gpu}.json"))["en-kok"].items():
+            scores.setdefault(test, {}).update(models)
+json.dump(scores, open(f"{W}/mangalorean_scores.json", "w"), indent=2)
+for test, models in scores.items():
+    print(f"\\n{test}")
+    for name, s in models.items():
+        print(f"  {name:36}" + "  ".join(f"{k} {v}" for k, v in s.items()))
+"""),
+    md("**To read**: 100 sentences with every model's Konkani, in Kannada script (`compare.csv`)."),
+    code("""
+import csv, sys
+sys.path.insert(0, W)
+from translit import devanagari_to_kannada
+rows = {}
+for gpu in range(2):
+    if os.path.exists(f"/tmp/outputs_{gpu}.jsonl"):
+        for line in open(f"/tmp/outputs_{gpu}.jsonl"):
+            r = json.loads(line)
+            ready_made = r["model"].startswith("indictrans2")   # writes Goan spelling, without inner viramas
+            rows.setdefault((r["test"], r["id"]), {"english": r["src"]})[r["model"]] = \\
+                devanagari_to_kannada(r["hyp"], schwa_deletion=ready_made)
+reference = {(os.path.basename(t)[:-6], r["id"]): r["kok"] for t in TESTS for r in map(json.loads, open(t))}
+names = [os.path.basename(m) for m in MODELS]
+picked = []
+for t in TESTS:
+    picked += [k for k in rows if k[0] == os.path.basename(t)[:-6]][:100]
+with open(f"{W}/compare.csv", "w", newline="", encoding="utf-8-sig") as f:
+    out = csv.writer(f)
+    out.writerow(["test", "english", "original konkani", *names])
+    for k in picked:
+        out.writerow([k[0], rows[k]["english"], reference[k], *[rows[k].get(n, "") for n in names]])
+for k in picked[:12]:
+    print("\\n" + rows[k]["english"], "\\n  original:", reference[k], *[f"\\n  {n}: {rows[k].get(n, '')}" for n in names])
+"""),
+]
+
+
 def save(cells, name):
     nb = {"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
                                        "language_info": {"name": "python"}},
@@ -273,3 +448,4 @@ def save(cells, name):
 
 save(cells, "kaggle_translate.ipynb")
 save(train_cells, "kaggle_train.ipynb")
+save(mangalorean_cells, "kaggle_mangalorean.ipynb")
